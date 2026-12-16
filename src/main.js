@@ -2,6 +2,7 @@ import "./style.css";
 import * as store from "./store.js";
 import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
 import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx, matieresDe, matieresClasse, normMatiere, emojiMatiere, estKodech } from "./tools.js";
+import { programmeDe, notionsDe, texteProgramme } from "./programme.js";
 import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
 import { afficherPages, pdf, coursEnPages, ajuster } from "./pages.js";
 import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
@@ -50,12 +51,13 @@ function route() {
   speechSynthesis?.cancel?.();
   peindre();
   const v = $("#view");
-  const besoinParent = /^(parent|outil-|reglages|resultats)/.test(h);
+  const besoinParent = /^(parent|outil-|reglages|resultats|elements)/.test(h);
   if (h.startsWith("matiere-")) return vueMatiere(v, decodeURIComponent(h.slice(8)));
   if (besoinParent && !parentOuvert) return ecranPin(h);
   if (h === "enfant") return vueEnfant(v);
   if (h === "parent") return vueParent(v);
   if (h === "reglages") return vueReglages(v);
+  if (h === "elements") return vueElements(v);
   if (h.startsWith("resultats")) return vueResultats(v, h.includes("-") ? decodeURIComponent(h.slice(10)) : "");
   if (h === "prof") return vueProf(v, {});
   if (h.startsWith("outil-")) return vueOutil(v, h.slice(6));
@@ -105,11 +107,99 @@ function vueMatiere(v, m) {
     <div class="tools"><button class="tool" data-prof="${esc(m)}">${icone("prof")}<span><b>Mon prof de ${esc(m)}</b><span>Il t'aide à trouver tout seul, sans donner la réponse</span></span></button></div>
     ${aFaire.length ? `<h3>À faire</h3><div class="tools">${aFaire.map(carte).join("")}</div>` : `<p class="vide">Rien à faire en ${esc(m)} pour l'instant.</p>`}
     ${faits.length ? `<h3>Déjà fait</h3><div class="tools">${faits.slice(0, 12).map(carte).join("")}</div>` : ""}
+    ${parent ? cartesPropositions(propositions(k, m)) : ""}
+    ${blocProgramme(k, m, parent)}
     ${parent ? `<h3>Créer pour ${esc(k.nom)} en ${esc(m)}</h3><div class="tools">${outils.filter(o => o.id !== "prof").map(o => `<button class="tool" data-outil="${o.id}" data-m="${esc(m)}">${icone(o.id)}<span><b>${o.t}</b><span>${o.d}</span></span></button>`).join("")}</div>
-      <h3>Profil en ${esc(m)}</h3><form id="fdm" class="row"><label>Ce qui lui pose problème en ${esc(m)}<input name="dm" value="${esc(k.diffMat?.[m] || "")}" placeholder="ex. les accords, la table de 7"></label><div class="actions"><button class="btn alt">Enregistrer</button>${moy != null ? `<button class="btn alt" type="button" data-go="resultats-${encodeURIComponent(m)}">Résultats (${moy} % de réussite)</button>` : ""}</div></form><p class="note" id="dmok"></p>` : ""}</div>`;
+      <h3>Profil en ${esc(m)}</h3><form id="fdm" class="row"><label>Ce qui lui pose problème en ${esc(m)}<input name="dm" value="${esc(k.diffMat?.[m] || "")}" placeholder="ex. les accords, la table de 7"></label><label>Programme ou progression de l'école en ${esc(m)} <span class="note">(facultatif, prioritaire sur le programme officiel)</span><textarea name="pe" placeholder="ex. Houmach : parachat Vayéchev à Mikets ; Michna : Berakhot chapitre 2…">${esc(k.progEcole?.[m] || "")}</textarea></label><div class="actions"><button class="btn alt">Enregistrer</button>${moy != null ? `<button class="btn alt" type="button" data-go="resultats-${encodeURIComponent(m)}">Résultats (${moy} % de réussite)</button>` : ""}</div></form><p class="note" id="dmok"></p>` : ""}</div>`;
   const f = $("#fdm");
-  if (f) f.onsubmit = async e => { e.preventDefault(); const k2 = { ...kid(), diffMat: { ...kid().diffMat, [m]: f.dm.value.trim() } }; await sauverEnfant(k2); $("#dmok").textContent = "Enregistré : Claude en tiendra compte dans tout ce qu'il crée en " + m + "." };
+  if (f) f.onsubmit = async e => { e.preventDefault(); const k2 = { ...kid(), diffMat: { ...kid().diffMat, [m]: f.dm.value.trim() }, progEcole: { ...kid().progEcole, [m]: f.pe.value.trim() } }; await sauverEnfant(k2); $("#dmok").textContent = "Enregistré : Claude en tiendra compte dans tout ce qu'il crée en " + m + "." };
 }
+/* ---------- Programme et propositions ---------- */
+// Période scolaire approximative : 1 sept-oct, 2 nov-déc, 3 janv-fév, 4 mars-avril, 5 mai-juin
+const periode = (d = new Date()) => ({ 8: 1, 9: 1, 10: 2, 11: 2, 0: 3, 1: 3, 2: 4, 3: 4, 4: 5, 5: 5 })[d.getMonth()] || 1;
+const vacancesProches = (d = new Date()) => { const m = d.getMonth(), j = d.getDate(); return (m === 11 && j >= 5) || (m === 1 && j <= 20) || (m === 3 && j <= 15) || (m === 5 && j >= 10) };
+const dejaTravaille = (k, m, n) => acts(k.id).some(a => matDe(a) === m && (a.titre || "").toLowerCase().includes(n.toLowerCase().slice(0, 18)));
+
+function blocProgramme(k, m, parent) {
+  const p = programmeDe(k.classe, m);
+  if (!p) return `<details class="prog"><summary>📚 Programme de ${esc(k.classe)} en ${esc(m)}</summary><p class="note">${k.progEcole?.[m] ? "Programme de l'école : " + esc(k.progEcole[m]) : "Pas de programme national intégré pour cette matière : " + (parent ? "ajoute la progression de l'école plus bas, Claude s'en servira partout." : "ton professeur suit le programme de ton école.")}</p></details>`;
+  const pe = periode();
+  return `<details class="prog"><summary>📚 Programme officiel de ${esc(k.classe)} en ${esc(m)}</summary><p class="note">${esc(p.src)}</p>
+    ${p.periodes ? `<p class="periode"><b>En ce moment (période ${pe}) :</b> ${esc(p.periodes[pe] || "")}</p>` : ""}
+    ${p.parties.map(([t, n]) => `<h4>${esc(t)}</h4><ul class="notions">${n.map(x => `<li>${dejaTravaille(k, m, x) ? "✅ " : ""}${esc(x)}${parent ? ` <button class="mini lien" data-outil="eval" data-m="${esc(m)}" data-c="${esc(x)}">Réviser</button>` : ""}</li>`).join("")}</ul>`).join("")}</details>`;
+}
+
+/** Ébauches prêtes à lancer, tirées des prompts gardés en mémoire et du programme. */
+function propositions(k, m) {
+  const out = [], p = programmeDe(k.classe, m), pe = periode();
+  const diff = k.diffMat?.[m] || "";
+  const libres = notionsDe(p).filter(n => !dejaTravaille(k, m, n));
+  const duMoment = p?.periodes?.[pe] ? p.periodes[pe].split(" ; ")[0] : libres[0];
+  if (diff) out.push({ id: "eval", m, c: diff, niveau: "facile", t: `Retravailler « ${diff} »`, pq: `C'est ce qui lui pose problème en ${m} : une évaluation douce, avec la partie cours et les pièges.` });
+  if (duMoment) out.push({ id: "test", m, c: duMoment, t: `Fiche + évaluation : ${duMoment}`, pq: p?.periodes?.[pe] ? `Au programme de la période ${pe}. Ajoute les photos du cours si tu les as.` : "Une notion du programme pas encore travaillée. Ajoute les photos du cours si tu les as." });
+  if (libres[1]) out.push({ id: "controle", m, c: libres[1], t: `Contrôle annoncé ? 3 soirs sur « ${libres[1]} »`, pq: "Le parcours des 3 soirs, adapté chaque soir à ses réponses. Change le chapitre si besoin." });
+  if (/fran/i.test(m)) out.push({ id: "dictee", m, t: "La dictée de la semaine", pq: "Colle les mots de la semaine (ou prends la liste en photo) : entraînement + dictée lue à voix haute." });
+  if (!p) out.push({ id: "fiche", m, t: `Fiches de révision en ${m}`, pq: "Prends le cours en photo : une fiche A4 par chapitre, sans rien ajouter, et les questions à lui poser." });
+  if (libres[2] && k.passions) out.push({ id: "film", m, c: libres[2], t: `Film NotebookLM : ${libres[2]}`, pq: `Habillé avec ce qu'${k.genre === "fille" ? "elle" : "il"} adore : ${k.passions}.` });
+  return out.slice(0, 4);
+}
+function propositionsGenerales(k) {
+  const out = [];
+  if (vacancesProches()) out.push({ id: "vacances", m: "", t: "Révisions de vacances (10 jours)", pq: "Les vacances approchent : 10 minutes par jour de jeux français + maths sur le programme du trimestre." });
+  for (const m of matieresDe(k)) { const p = propositions(k, m); if (p[0]) out.push(p[0]); if (out.length >= 4) break }
+  return out;
+}
+function cartesPropositions(l, titre = "Propositions prêtes à lancer") {
+  if (!l.length) return "";
+  return `<h3>💡 ${titre}</h3><div class="tools">${l.map(x => `<button class="tool propo" data-outil="${x.id}" data-m="${esc(x.m || "")}" data-c="${esc(x.c || "")}" data-n="${esc(x.niveau || "")}" data-pq="${esc(x.pq)}">${icone(x.id)}<span><b>${esc(x.t)}</b><span>${esc(x.pq)}</span></span></button>`).join("")}</div>`;
+}
+
+/* ---------- Onglet « Mes éléments » ---------- */
+let elems = { photos: [] };
+function vueElements(v) {
+  const k = kid(); photos = elems.photos;
+  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Espace parent</button><h2>Mes éléments</h2>
+    <p class="note">Donne ce que tu as sous la main pour ${esc(k.nom)} (${esc(k.classe)}). L'appli te propose ensuite quoi générer, avec les prompts que tu m'as confiés et le programme officiel.</p>
+    <form id="fel">
+      ${blocPhotos("Photos : cours, exercices, captures École Directe ou agenda", "facultatif")}
+      <div class="row"><label>Ces photos sont<select name="type"><option value="">— rien ou pas de photo —</option><option value="cours">le cours</option><option value="exos">des exercices</option><option value="cours+exos">le cours et des exercices</option><option value="agenda">École Directe / l'agenda (toute la famille)</option><option value="mots">la liste de mots de la semaine</option></select></label>
+      <label>Matière<input name="matiere" list="lmat2" value="${esc(elems.matiere || "")}" autocomplete="off"><datalist id="lmat2">${matieresDe(k).map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>
+      ${champ("chapitre", "Chapitre", elems.chapitre, "ex. Les fractions")}</div>
+      <div class="row"><label>Un contrôle est prévu le<input name="date" type="date" value="${esc(elems.date || "")}"></label>${champ("mots", "Mots de la semaine", elems.mots, "séparés par des virgules")}${champ("notion", "Notion du moment", elems.notion, "ex. le passé composé")}</div>
+      <h3>Pour personnaliser</h3>
+      <div class="row"><label>Ce qu'${k.genre === "fille" ? "elle" : "il"} adore<input name="passions" value="${esc(k.passions)}" placeholder="le foot, les mangas…"></label><label>Ce qui lui pose problème<input name="difficultes" value="${esc(k.difficultes)}" placeholder="les accords, la table de 7…"></label><label>C'est<select name="genre"><option value="">—</option><option value="fille" ${k.genre === "fille" ? "selected" : ""}>une fille</option><option value="garçon" ${k.genre === "garçon" ? "selected" : ""}>un garçon</option></select></label></div>
+      <div class="actions"><button class="btn k">Voir ce que je peux générer</button></div>
+    </form><div id="reco"></div></div>`;
+  $("#files").onchange = async () => { await ajouterPhotos($("#files").files); elems.photos = photos };
+  peindrePhotos();
+  $("#fel").type.value = elems.type || "";
+  $("#fel").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    Object.assign(elems, f, { photos });
+    if (f.matiere) elems.matiere = normMatiere(f.matiere, matieresDe(k));
+    const k2 = { ...kid(), passions: f.passions.trim(), difficultes: f.difficultes.trim(), genre: f.genre };
+    await sauverEnfant(k2);
+    $("#reco").innerHTML = cartesPropositions(recommandations(k2, elems), "Ce que je te propose de générer") || `<p class="vide">Ajoute au moins une photo, une matière, une date de contrôle ou des mots de la semaine.</p>`;
+    $("#reco").scrollIntoView({ behavior: "smooth" });
+  };
+}
+function recommandations(k, e) {
+  const m = e.matiere, c = e.chapitre, out = [], ph = e.photos.length;
+  const jours = e.date ? joursEntre(aujourdhui(), e.date) : null;
+  if (e.type === "agenda" && ph) out.push({ id: "orga", t: "L'orga de la semaine pour toute la famille", pq: "Planning A4 aux couleurs de chaque enfant, devoirs et révisions séparés, évaluations repérées." });
+  if (e.mots || e.type === "mots") out.push({ id: "dictee", m: normMatiere("Français", matieresDe(k)), c: e.notion, t: "La dictée interactive", pq: "Exercices d'entraînement + dictée lue à voix haute, dans l'univers de ses passions." });
+  if (jours != null && jours >= 0 && m) {
+    if (jours <= 4) out.push({ id: "controle", m, c, t: `Contrôle dans ${jours} jour${jours > 1 ? "s" : ""} : le parcours des 3 soirs`, pq: "Petit test, cours, deux contrôles blancs ; chaque soir s'adapte à ses réponses." });
+    else out.push({ id: "test", m, c, t: `Contrôle dans ${jours} jours : fiche + évaluation`, pq: `Tu as le temps : fiche à apprendre maintenant, puis le parcours des 3 soirs à lancer ${jours - 3 > 0 ? "dans " + (jours - 3) + " jours" : "bientôt"}.` });
+  }
+  if (m && /cours/.test(e.type)) { out.push({ id: "fiche", m, c, t: "Fiches de révision A4", pq: "Uniquement le cours, notions en gras, définitions encadrées, 3 questions par fiche + questions pour toi à l'oral." }); out.push({ id: "cours", m, c, t: "Cours illustré + QCM", pq: "Carte du chapitre, une fiche par notion, QCM et corrigé pour toi." }); if (k.passions) out.push({ id: "film", m, c, t: "Film NotebookLM", pq: "Les 2 textes remplis avec ses passions, prêts à coller." }) }
+  if (m && /exos/.test(e.type)) out.push({ id: "eval", m, c, t: "Évaluation interactive", pq: "Inspirée de ses exercices, avec la partie cours et les pièges à éviter." });
+  if (m && !out.some(x => x.m === m)) out.push({ id: ph ? "test" : "eval", m, c, t: ph ? "Fiche + évaluation" : "Évaluation à partir du programme", pq: ph ? "Le raccourci « test »." : "Sans photo, Claude s'appuie sur le programme officiel de la classe." });
+  if (vacancesProches()) out.push({ id: "vacances", t: "Révisions de vacances", pq: "10 jours de jeux, un niveau débloqué par jour." });
+  return out.map(x => ({ ...x, photos: ["orga", "dictee"].includes(x.id) && e.type !== (x.id === "orga" ? "agenda" : "mots") ? [] : e.photos, mots: e.mots, date: e.date }));
+}
+
 function termine(a) {
   if (a.type === "doc") return !!a.vu;
   if (a.outil === "controle") return (a.res || []).filter(Boolean).length >= 3;
@@ -133,7 +223,9 @@ function vueParent(v) {
       <div class="actions"><button class="btn alt" data-edit="${esc(k.id)}">Modifier</button><button class="btn alt" data-go="resultats">Résultats</button><button class="btn alt" data-go="reglages">Réglages</button></div>
       ${pret() ? "" : `<p class="alerte">Pour créer des activités, ${serveur() ? "connecte-toi" : "ajoute ta clé API"} dans <a href="#reglages">Réglages</a>.</p>`}
     </aside>
-    <section><h3 class="h-mat">Par matière</h3>${grilleMatieres(k)}<h3>Tous les outils</h3><div class="tools">${OUTILS.map(o => `<button class="tool" data-outil="${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
+    <section><div class="actions"><button class="btn k" data-go="elements">📥 Mes éléments : ajouter photos et infos</button></div>
+    ${cartesPropositions(propositionsGenerales(k), "Propositions pour " + esc(k.nom))}
+    <h3 class="h-mat">Par matière</h3>${grilleMatieres(k)}<h3>Tous les outils</h3><div class="tools">${OUTILS.map(o => `<button class="tool" data-outil="${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
     ${(() => { const j = store.keys("job:").map(x => store.get(x)).filter(Boolean); return j.length ? `<h3>En préparation</h3><div class="liste">${j.map(x => `<div class="ligne"><span class="pastille" data-enfant="${esc(x.enfant || "")}"></span><b>${esc((OUTILS.find(o => o.id === x.sub) || { t: "Adaptation du soir suivant" }).t)}</b><span>${esc(nomDe(x.enfant))} · ${x.erreur ? "⚠️ " + esc(x.erreur) : "⏳ quelques minutes"}</span></div>`).join("")}</div>` : "" })()}
     <h3>Dernières créations</h3><div class="liste">${acts().slice(0, 10).map(a => `<button class="ligne" data-go="act-${a.id}"><span class="pastille" data-enfant="${esc(a.enfant)}"></span><b>${esc(a.titre)}</b><span>${esc(nomDe(a.enfant))} · ${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div></section></div>`;
 }
@@ -145,21 +237,23 @@ function blocPhotos(t, statut) { return `<label class="drop" id="drop">📷 ${t}
 
 function vueOutil(v, id) {
   const o = OUTILS.find(x => x.id === id); if (!o) return aller("parent");
-  const k = kid(); photos = [];
+  const k = kid();
   const pre = preOutil?.id === id ? preOutil : {};
+  photos = pre.photos ? [...pre.photos] : [];
   if (pre.matiere) pre.matiere = normMatiere(pre.matiere, matieresDe(k));
+  const chap = (ph = "") => { const n = notionsDe(programmeDe(k.classe, pre.matiere)); return `<label>Chapitre ou notion<input name="chapitre" list="lchap" value="${esc(pre.chapitre || "")}" placeholder="${esc(ph)}" autocomplete="off"><datalist id="lchap">${n.map(x => `<option value="${esc(x)}">`).join("")}</datalist></label>` };
   const mat = (ph = "") => `<label>Matière<input name="matiere" list="lmat" value="${esc(pre.matiere || "")}" placeholder="${esc(ph)}" required autocomplete="off"><datalist id="lmat">${matieresDe(k).map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>`;
   const F = {
-    orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe et photos de l'agenda", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", "", "ex. lundi 4 janvier")}</div>`,
+    orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe et photos de l'agenda", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", pre.semaine, "ex. lundi 4 janvier")}</div>`,
     fiche: () => `<div class="row">${mat("ex. Histoire")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
     cours: () => `<div class="row">${mat("ex. Technologie")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
-    test: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
-    eval: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
-    controle: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Symétrie centrale")}${champ("materiel", "Matériel", "", "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
-    dictee: () => `<label>Mots de la semaine<textarea name="mots" required placeholder="séparés par des virgules"></textarea></label><div class="row">${champ("notion", "Notion du moment", "", "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>${blocPhotos("Photo de la liste de mots", "facultatif")}`,
+    test: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
+    eval: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
+    controle: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Symétrie centrale")}${champ("materiel", "Matériel", pre.materiel, "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
+    dictee: () => `<label>Mots de la semaine<textarea name="mots" required placeholder="séparés par des virgules">${esc(pre.mots || "")}</textarea></label><div class="row">${champ("notion", "Notion du moment", pre.notion || pre.chapitre, "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>${blocPhotos("Photo de la liste de mots", "facultatif")}`,
     prof: () => `<div class="row">${mat("ex. Houmach")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
     vacances: () => `<div class="row">${champ("univers", "Ses passions", k.passions, "le foot, la magie, les jeux vidéo")}</div>`,
-    film: () => `<div class="row">${mat("ex. Histoire")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
+    film: () => `<div class="row">${mat("ex. Histoire")}${chap("ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
     heros: () => { const p = (k.passions || "").split(/,|\set\s/).map(s => s.trim()); return `<div class="row">${champ("p1", "Passion 1", p[0] || "")}${champ("p2", "Passion 2", p[1] || "")}${champ("detail", "Un détail à garder", "", "coiffure, lunettes, doudou")}</div>` },
   };
   const pour = o.fam ? "toute la famille" : `${esc(k.nom)} (${esc(k.classe)})`;
@@ -175,9 +269,13 @@ function vueOutil(v, id) {
     d.ondragover = e => { e.preventDefault(); d.classList.add("on") }; d.ondragleave = () => d.classList.remove("on");
     d.ondrop = e => { e.preventDefault(); d.classList.remove("on"); ajouterPhotos(e.dataTransfer.files) };
   }
+  peindrePhotos();
+  const im = $("#tform [name=matiere]");
+  if (im && $("#lchap")) im.onchange = () => { $("#lchap").innerHTML = notionsDe(programmeDe(k.classe, normMatiere(im.value, matieresDe(k)))).map(x => `<option value="${esc(x)}">`).join("") };
+  if (pre.pourquoi) $("#tform").insertAdjacentHTML("beforebegin", `<p class="status">💡 ${esc(pre.pourquoi)}</p>`);
   $("#tform").onsubmit = e => { e.preventDefault(); lancer(o, Object.fromEntries(new FormData(e.target))) };
 }
-const niveau = () => `<label>Difficulté<select name="niveau"><option>facile</option><option selected>moyen</option><option>difficile</option></select></label>`;
+const niveau = () => { const n = preOutil?.niveau || "moyen"; return `<label>Difficulté<select name="niveau">${["facile", "moyen", "difficile"].map(x => `<option ${x === n ? "selected" : ""}>${x}</option>`).join("")}</select></label>` };
 
 async function ajouterPhotos(list) {
   for (const f of list) if (f.type.startsWith("image/")) { try { photos.push(await photo(f)) } catch {} }
@@ -209,7 +307,7 @@ async function lancer(o, val) {
   const LONG = ["orga", "fiche", "cours", "controle", "vacances"];
   const demande = sub => ask({
     system: SYSTEM, images: photos, schema: SCHEMAS[sub], effort: sub === "film" ? "medium" : "high", signal: tache.signal, long: LONG.includes(sub),
-    text: prompt(sub, { ...val, nbPhotos: photos.length }, k, enfants()),
+    text: prompt(sub, { ...val, nbPhotos: photos.length }, k, enfants()) + refProgramme(sub, k, val),
     onText: t => statut(`Rédaction en cours… ${Math.min(99, Math.max(1, Math.round(t.length / 120)))} %`),
   });
   try {
@@ -227,6 +325,15 @@ async function lancer(o, val) {
     if (e.name === "AbortError" || /abort/i.test(e.message)) return;
     statut(e.message || String(e), true);
   } finally { go.disabled = false; tache = null }
+}
+
+/** Le programme officiel (et celui de l'école) joint à chaque demande. */
+function refProgramme(sub, k, val) {
+  if (sub === "orga") return "";
+  if (sub === "vacances") return "\n\nRéférence (premier trimestre = périodes 1 et 2) :\n" + ["Français", "Maths"].map(m => texteProgramme(k, normMatiere(m, matieresDe(k)), k.progEcole?.[m])).join("\n");
+  if (!val.matiere) return "";
+  const t = texteProgramme(k, val.matiere, k.progEcole?.[val.matiere]);
+  return t ? `\n\nRéférence pour situer le travail${["fiche", "cours", "film"].includes(sub) ? " (le contenu vient d'abord des photos du cours ; s'il n'y a pas de photo, appuie-toi sur ce programme et signale-le)" : " (les photos du cours restent prioritaires)"} :\n${t}` : "";
 }
 
 /** Transforme une réponse de Claude en activité rangée chez l'enfant. */
@@ -332,7 +439,7 @@ function rendreControle(el, a, k) {
 // Adapte automatiquement le soir suivant à partir des réponses
 async function adapter(a, k, i) {
   try {
-    const next = await ask({ system: SYSTEM, text: adapterPrompt(k, { ...a.data.soirs[i + 1], matiere: a.matiere }, i + 1, resumeResultats(a.res[i])), schema: SCHEMAS.adapter, effort: "medium" });
+    const next = await ask({ system: SYSTEM, text: adapterPrompt(k, { ...a.data.soirs[i + 1], matiere: a.matiere }, i + 1, resumeResultats(a.res[i])) + (a.matiere ? "\n\n" + texteProgramme(k, a.matiere, k.progEcole?.[a.matiere]) : ""), schema: SCHEMAS.adapter, effort: "medium" });
     if (next.lot) { await store.set("job:" + uid(), { lot: next.lot, sub: "adapter", act: a.id, soir: i + 1 }); return suivreJobs() }
     a.data.soirs[i + 1] = next; a.adapte = (a.adapte || 0) + 1; await sauverAct(a);
   } catch (e) { console.warn("adaptation", e) }
@@ -403,7 +510,7 @@ async function dire(t) {
   // Les photos accompagnent le premier message de la conversation
   const hist = chat.msgs.slice(1, -1).map(m => ({ role: m.role, content: m.content }));
   if (chat.photos.length) hist[0] = { role: "user", content: [...chat.photos.map(p => ({ type: "image", source: { type: "base64", media_type: p.media_type, data: p.data } })), { type: "text", text: hist[0].content }] };
-  try { r.content = await ask({ system: profSystem(k, chat), messages: hist, effort: "low", onText: x => { r.content = x; peindreChat() } }) }
+  try { r.content = await ask({ system: profSystem(k, chat) + (chat.matiere ? "\n\nRéférence :\n" + texteProgramme(k, chat.matiere, k.progEcole?.[chat.matiere]) : ""), messages: hist, effort: "low", onText: x => { r.content = x; peindreChat() } }) }
   catch (e) { r.content = "Je n'ai pas pu répondre : " + e.message }
   peindreChat();
   if (k.age < 9) parler(r.content);
@@ -510,7 +617,12 @@ document.addEventListener("click", e => {
   if (t.dataset.say != null) return parler(t.dataset.say);
   if (t.dataset.go) return aller(t.dataset.go);
   if (t.dataset.mat != null) return aller("matiere-" + encodeURIComponent(t.dataset.mat));
-  if (t.dataset.outil) { preOutil = { id: t.dataset.outil, matiere: t.dataset.m || "" }; return aller("outil-" + t.dataset.outil) }
+  if (t.dataset.outil) {
+    const fromReco = location.hash === "#elements";
+    preOutil = { id: t.dataset.outil, matiere: t.dataset.m || "", chapitre: t.dataset.c || "", niveau: t.dataset.n || "", pourquoi: t.dataset.pq || "" };
+    if (fromReco) { const typ = elems.type; Object.assign(preOutil, { mots: elems.mots, notion: elems.notion, photos: (t.dataset.outil === "orga") === (typ === "agenda") && (t.dataset.outil !== "dictee" || typ === "mots") ? elems.photos : [] }) }
+    return aller("outil-" + t.dataset.outil);
+  }
   if (t.dataset.prof != null) { chat = { matiere: t.dataset.prof, photos: [] }; return location.hash.slice(1) === "prof" ? vueProf($("#view")) : aller("prof") }
   if (t.dataset.kid) { cur = t.dataset.kid; store.set("cur", cur); const h = location.hash.slice(1); if (h.startsWith("act-") || h === "prof" || h.startsWith("matiere-")) aller(parentOuvert ? "parent" : "enfant"); else route(); return }
   if (t.dataset.edit != null) return editer(t.dataset.edit);
@@ -521,6 +633,8 @@ document.addEventListener("click", e => {
 addEventListener("hashchange", route);
 
 /* ---------- Démarrage ---------- */
+// Eden et Noa sont des filles (précisé par le parent)
+{ const l = store.get("enfants"); if (l?.some(e => ["eden", "noa"].includes(e.id) && !e.genre)) store.set("enfants", l.map(e => ["eden", "noa"].includes(e.id) && !e.genre ? { ...e, genre: "fille" } : e)) }
 appareil();
 store.onChange(route);
 route();

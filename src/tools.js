@@ -3,8 +3,8 @@
 export const CLASSES = ["PS", "MS", "GS", "CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e", "2nde", "1re", "Terminale"];
 export const COULEURS = { "Rose": "#f7a1c4", "Parme": "#c3a6e0", "Bleu ciel": "#8fd0f5", "Vert menthe": "#8fe0b8", "Pêche": "#ffc09a", "Jaune": "#ffe066" };
 export const ENFANTS_DEPART = [
-  { id: "eden", nom: "Eden", age: 6, classe: "CP", couleur: "Rose", passions: "", difficultes: "", genre: "" },
-  { id: "noa", nom: "Noa", age: 10, classe: "CM2", couleur: "Parme", passions: "", difficultes: "", genre: "" },
+  { id: "eden", nom: "Eden", age: 6, classe: "CP", couleur: "Rose", passions: "", difficultes: "", genre: "fille" },
+  { id: "noa", nom: "Noa", age: 10, classe: "CM2", couleur: "Parme", passions: "", difficultes: "", genre: "fille" },
   { id: "aaron", nom: "Aaron", age: 12, classe: "5e", couleur: "Bleu ciel", passions: "", difficultes: "", genre: "garçon" },
 ];
 
@@ -146,8 +146,8 @@ Matières de chaque enfant (utilise exactement ces noms, dans le planning et dan
 - Liste aussi chaque évaluation annoncée dans « evaluations ».
 ${FORMAT}`;
     case "fiche": return `${C} Matière : ${v.matiere || "voir le cours"}.
-À partir du cours en photo, prépare une fiche de révision par chapitre, une page A4 chacune.
-- Uniquement ce qui est dans le cours : n'ajoute rien.
+${v.nbPhotos ? "À partir du cours en photo" : "Sans photo du cours : à partir du programme officiel ci-dessous" + (v.chapitre ? ", sur « " + v.chapitre + " »" : "") + " (dis-le dans « doutes »)"}, prépare une fiche de révision par chapitre, une page A4 chacune.
+- ${v.nbPhotos ? "Uniquement ce qui est dans le cours : n'ajoute rien." : "Uniquement des notions du programme de la classe, exactes, au niveau de l'élève."}
 - Les notions clés en <strong>, les définitions dans un div.def.
 - Un schéma ou pictogramme SVG simple pour chaque notion.
 - Une couleur par chapitre (c1, c2…).
@@ -235,11 +235,11 @@ L'histoire, à suivre exactement (accorde si c'est une fille) :
 /* ---------- Catalogue ---------- */
 export const OUTILS = [
   { id: "orga", t: "Orga de la semaine", d: "Captures École Directe + agenda → planning A4 de toute la famille", fam: true, photos: "obligatoire" },
-  { id: "test", t: "Fiche + évaluation", d: "Le raccourci « test » : fiche de révision et évaluation interactive d'un coup", photos: "obligatoire" },
+  { id: "test", t: "Fiche + évaluation", d: "Le raccourci « test » : fiche de révision et évaluation interactive d'un coup", photos: "conseillé" },
   { id: "eval", t: "Évaluation interactive", d: "Cours + exercices en photo → partie cours et évaluation à faire sur l'écran", photos: "conseillé", jeu: true },
   { id: "controle", t: "Contrôle dans 3 jours", d: "Parcours de 3 soirs, adapté chaque soir à ses réponses", photos: "conseillé", jeu: true },
   { id: "dictee", t: "Dictée interactive", d: "Mots de la semaine → entraînement + dictée lue à voix haute", jeu: true },
-  { id: "fiche", t: "Fiches de révision", d: "Une fiche A4 par chapitre + questions à lui poser à l'oral", photos: "obligatoire" },
+  { id: "fiche", t: "Fiches de révision", d: "Une fiche A4 par chapitre + questions à lui poser à l'oral", photos: "conseillé" },
   { id: "cours", t: "Cours illustré + QCM", d: "Carte du chapitre, fiches illustrées, QCM et corrigé", photos: "obligatoire" },
   { id: "prof", t: "Prof particulier", d: "Une discussion qui guide sans donner les réponses", photos: "facultatif" },
   { id: "vacances", t: "Révisions de vacances", d: "10 jours de jeux, un niveau débloqué par jour", jeu: true },
