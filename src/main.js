@@ -10,7 +10,10 @@ import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
 /* ---------- État ---------- */
 let enfants = () => store.get("enfants") || ENFANTS_DEPART;
 let cur = store.get("cur") || "eden";
-let parentOuvert = false;
+const SOUVENIR = "dv-parent-jusqua";
+const souvenu = () => { try { return +localStorage.getItem(SOUVENIR) > Date.now() } catch { return false } };
+const seSouvenir = on => { try { on ? localStorage.setItem(SOUVENIR, Date.now() + 30 * 864e5) : localStorage.removeItem(SOUVENIR) } catch {} };
+let parentOuvert = souvenu();
 let photos = [];
 let chat = null;
 let tache = null; // AbortController de la génération en cours
@@ -41,8 +44,10 @@ function peindre() {
   const k = kid();
   $("#kidstyle").textContent = enfants().map(e => `[data-enfant="${e.id}"]{--ek:${col(e)}}`).join("") + `:root{--k:${col(k)}}`;
   $("#kids").innerHTML = enfants().map(e => `<button class="kid" data-kid="${esc(e.id)}" aria-pressed="${e.id === cur}" style="--c:${esc(col(e))}"><span class="av">${esc(e.nom[0] || "?")}</span><span>${esc(e.nom)}<small>${esc(e.classe)}</small></span></button>`).join("");
-  $("#mode").textContent = parentOuvert ? "🔓 Espace parent" : "🔒 Espace parent";
-  $("#mode").setAttribute("aria-pressed", parentOuvert);
+  const vueP = /^(parent|outil-|reglages|resultats|elements)/.test(location.hash.slice(1) || (parentOuvert ? "parent" : "enfant"));
+  $("#mode").textContent = vueP ? "👀 Vue enfant" : parentOuvert ? "🔓 Espace parent" : "🔒 Espace parent";
+  $("#mode").setAttribute("aria-pressed", vueP);
+  $("#verrou").hidden = !parentOuvert;
 }
 function route() {
   const h = location.hash.slice(1) || (parentOuvert ? "parent" : "enfant");
@@ -71,9 +76,9 @@ function ecranPin(suite) {
   const pin = store.get("pin");
   if (!pin) { parentOuvert = true; return route() }
   $("#view").innerHTML = `<div class="panel etroit"><h2>Espace parent</h2><p>Entre ton code à 4 chiffres.</p>
-    <form id="fpin"><input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="Code"><button class="btn k">Ouvrir</button></form><p class="err" id="perr"></p></div>`;
+    <form id="fpin"><input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="Code"><button class="btn k">Ouvrir</button><label class="souvenir"><input type="checkbox" id="garder" checked> Rester ouvert sur cet appareil (30 jours)</label></form><p class="err" id="perr"></p></div>`;
   $("#pin").focus();
-  $("#fpin").onsubmit = e => { e.preventDefault(); if ($("#pin").value === pin) { parentOuvert = true; route() } else $("#perr").textContent = "Code incorrect." };
+  $("#fpin").onsubmit = e => { e.preventDefault(); if ($("#pin").value === pin) { parentOuvert = true; seSouvenir($("#garder").checked); route() } else $("#perr").textContent = "Code incorrect." };
 }
 
 /* ---------- Vue enfant ---------- */
@@ -223,9 +228,10 @@ function vueParent(v) {
       <div class="actions"><button class="btn alt" data-edit="${esc(k.id)}">Modifier</button><button class="btn alt" data-go="resultats">Résultats</button><button class="btn alt" data-go="reglages">Réglages</button></div>
       ${pret() ? "" : `<p class="alerte">Pour créer des activités, ${serveur() ? "connecte-toi" : "ajoute ta clé API"} dans <a href="#reglages">Réglages</a>.</p>`}
     </aside>
-    <section><div class="actions"><button class="btn k" data-go="elements">📥 Mes éléments : ajouter photos et infos</button></div>
+    <section><h3 class="h-creer">Que veux-tu préparer ?</h3>
+    <div class="creer"><button class="vite k" data-go="elements"><span class="e">📎</span><b>J'ai des documents</b><small>Dépose photos ou PDF, je te propose quoi créer</small></button>${["dictee", "orga", "eval", "test", "fiche", "controle", "cours", "prof", "film", "vacances", "heros"].map(id => OUTILS.find(o => o.id === id)).filter(Boolean).map(o => `<button class="vite" data-outil="${o.id}">${icone(o.id)}<b>${o.t}</b></button>`).join("")}</div>
     ${cartesPropositions(propositionsGenerales(k), "Propositions pour " + esc(k.nom))}
-    <h3 class="h-mat">Par matière</h3>${grilleMatieres(k)}<h3>Tous les outils</h3><div class="tools">${OUTILS.map(o => `<button class="tool" data-outil="${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
+    <h3 class="h-mat">Par matière</h3>${grilleMatieres(k)}
     ${(() => { const j = store.keys("job:").map(x => store.get(x)).filter(Boolean); return j.length ? `<h3>En préparation</h3><div class="liste">${j.map(x => `<div class="ligne"><span class="pastille" data-enfant="${esc(x.enfant || "")}"></span><b>${esc((OUTILS.find(o => o.id === x.sub) || { t: "Adaptation du soir suivant" }).t)}</b><span>${esc(nomDe(x.enfant))} · ${x.erreur ? "⚠️ " + esc(x.erreur) : "⏳ quelques minutes"}</span></div>`).join("")}</div>` : "" })()}
     <h3>Dernières créations</h3><div class="liste">${acts().slice(0, 10).map(a => `<button class="ligne" data-go="act-${a.id}"><span class="pastille" data-enfant="${esc(a.enfant)}"></span><b>${esc(a.titre)}</b><span>${esc(nomDe(a.enfant))} · ${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div></section></div>`;
 }
@@ -625,7 +631,7 @@ function icone(id) {
 
 /* ---------- Événements ---------- */
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-go],[data-kid],[data-edit],[data-rm],[data-copy],#mode,[data-say],[data-mat],[data-outil],[data-prof]"); if (!t) return;
+  const t = e.target.closest("[data-go],[data-kid],[data-edit],[data-rm],[data-copy],#mode,[data-say],[data-mat],[data-outil],[data-prof],#verrou"); if (!t) return;
   if (t.closest(".items")) return; // géré par le moteur de jeu
   if (t.dataset.say != null) return parler(t.dataset.say);
   if (t.dataset.go) return aller(t.dataset.go);
@@ -641,7 +647,8 @@ document.addEventListener("click", e => {
   if (t.dataset.edit != null) return editer(t.dataset.edit);
   if (t.dataset.rm != null) { photos.splice(+t.dataset.rm, 1); if (chat) chat.photos = photos; return peindrePhotos() }
   if (t.dataset.copy) { const x = $("#" + t.dataset.copy).textContent; navigator.clipboard.writeText(x).then(() => t.textContent = "Copié ✓", () => t.textContent = "Sélectionne le texte pour le copier"); return }
-  if (t.id === "mode") { if (parentOuvert) { parentOuvert = false; aller("enfant") } else aller("parent") }
+  if (t.id === "mode") { const h = location.hash.slice(1) || (parentOuvert ? "parent" : "enfant"); aller(/^(parent|outil-|reglages|resultats|elements)/.test(h) ? "enfant" : "parent") }
+  if (t.id === "verrou") { parentOuvert = false; seSouvenir(false); aller("enfant") }
 });
 addEventListener("hashchange", route);
 
