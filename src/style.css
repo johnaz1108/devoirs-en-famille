@@ -147,3 +147,19 @@ html[data-appareil=tablette] .opt,html[data-appareil=tablette] .btn{min-height:5
 @media(prefers-reduced-motion:reduce){.progress i{transition:none}}
 .slogan{display:block;font-size:.55em;font-weight:500;opacity:.7}
 @media (max-width:599px){.slogan{display:none}}
+/* Menu par matière */
+.mats{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(46%,150px),1fr))}
+.mat{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:96px;padding:12px 8px;border:1px solid var(--line);border-bottom:5px solid var(--k);border-radius:18px;background:var(--card);text-align:center}
+.mat:hover{border-color:var(--k)}
+.mat .emo{font-size:30px;line-height:1}
+.mat b{font-family:"Baloo 2";font-size:18px;line-height:1.1}
+.mat.kodech{border-bottom-color:#2b4c9b}
+.mat .badge{position:absolute;top:6px;right:8px;min-width:24px;height:24px;border-radius:99px;background:#e0475b;color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center;padding:0 6px}
+.groupe{margin:14px 0 8px;font-family:"Baloo 2";font-size:18px;color:var(--mute)}
+.titre-mat{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.titre-mat small{font-size:16px;color:var(--mute);font-family:"Atkinson Hyperlegible"}
+.profil-outil{margin:14px 0;border:1px dashed var(--line);border-radius:14px;padding:10px 14px}
+.profil-outil summary{cursor:pointer;font-weight:700}
+.choix-mat{margin-top:12px}
+html[data-appareil=telephone] .mat{min-height:80px}
+/* Hébreu (Ivrith, Kodech) : chaque ligne prend le sens de son texte */
+.sheet p,.sheet li,.sheet td,.sheet h1,.sheet h2,.sheet h3,.msg,.consigne,.items label,.cours-bloc li,.cours-bloc p{unicode-bidi:plaintext}

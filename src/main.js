@@ -1,7 +1,7 @@
 import "./style.css";
 import * as store from "./store.js";
 import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
-import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx } from "./tools.js";
+import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx, matieresDe, matieresClasse, normMatiere, emojiMatiere, estKodech } from "./tools.js";
 import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
 import { afficherPages, pdf, coursEnPages, ajuster } from "./pages.js";
 import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
@@ -13,11 +13,18 @@ let parentOuvert = false;
 let photos = [];
 let chat = null;
 let tache = null; // AbortController de la génération en cours
+let preOutil = null; // pré-remplissage d'un outil (matière, chapitre…)
 
 const kid = () => enfants().find(k => k.id === cur) || enfants()[0];
 const col = k => COULEURS[k.couleur] || k.couleur || "#ffd23f";
 const acts = id => store.keys("act:").map(k => store.get(k)).filter(a => a && (!id || a.enfant === id || a.enfant === "famille")).sort((a, b) => b.date.localeCompare(a.date));
 const sauverAct = a => store.set("act:" + a.id, a);
+const MATIERE_OUTILS = ["test", "eval", "controle", "fiche", "cours", "prof", "film"];
+/** Matière d'une activité, rangée dans la liste de l'enfant. */
+const matDe = a => { const k = enfants().find(e => e.id === a.enfant); return a.outil === "vacances" ? "Toutes" : a.outil === "dictee" ? (k && normMatiere("Français", matieresDe(k))) || "Français" : a.matiere && k ? normMatiere(a.matiere, matieresDe(k)) : a.matiere || "" };
+/** Matières de l'enfant + celles trouvées dans ses activités. */
+const matieresVues = k => { const l = [...matieresDe(k)]; for (const a of acts(k.id)) { const m = matDe(a); if (m && m !== "Toutes" && !l.includes(m)) l.push(m) } return l };
+const sauverEnfant = async k => { await store.set("enfants", enfants().map(e => e.id === k.id ? k : e)) };
 
 /* ---------- Appareil ---------- */
 function appareil() {
@@ -44,11 +51,12 @@ function route() {
   peindre();
   const v = $("#view");
   const besoinParent = /^(parent|outil-|reglages|resultats)/.test(h);
+  if (h.startsWith("matiere-")) return vueMatiere(v, decodeURIComponent(h.slice(8)));
   if (besoinParent && !parentOuvert) return ecranPin(h);
   if (h === "enfant") return vueEnfant(v);
   if (h === "parent") return vueParent(v);
   if (h === "reglages") return vueReglages(v);
-  if (h === "resultats") return vueResultats(v);
+  if (h.startsWith("resultats")) return vueResultats(v, h.includes("-") ? decodeURIComponent(h.slice(10)) : "");
   if (h === "prof") return vueProf(v, {});
   if (h.startsWith("outil-")) return vueOutil(v, h.slice(6));
   if (h.startsWith("act-")) return vueAct(v, h.slice(4));
@@ -73,8 +81,34 @@ function vueEnfant(v) {
   const carte = a => `<button class="tool act" data-go="act-${a.id}">${icone(a.outil)}<span><b>${esc(a.titre)}</b><span>${esc(etat(a))}</span></span></button>`;
   v.innerHTML = `<h2 class="salut">Salut ${esc(k.nom)} !</h2>
     ${aFaire.length ? `<h3>À faire</h3><div class="tools">${aFaire.map(carte).join("")}</div>` : `<p class="vide">Rien à faire pour l'instant. ${pret() ? "" : ""}</p>`}
-    <h3>Besoin d'aide ?</h3><div class="tools"><button class="tool" data-go="prof">${icone("prof")}<span><b>Mon prof particulier</b><span>Pose ta question, il t'aide à trouver tout seul</span></span></button></div>
+    <h3>Mes matières</h3>${grilleMatieres(k)}
+    <h3>Besoin d'aide ?</h3><div class="tools"><button class="tool" data-prof="">${icone("prof")}<span><b>Mon prof particulier</b><span>Pose ta question, il t'aide à trouver tout seul</span></span></button></div>
     ${faits.length ? `<h3>Déjà fait</h3><div class="tools">${faits.slice(0, 12).map(carte).join("")}</div>` : ""}`;
+}
+function grilleMatieres(k) {
+  const l = acts(k.id).filter(a => a.enfant === k.id);
+  const tuile = m => { const n = l.filter(a => matDe(a) === m && !termine(a) && a.jeu !== false).length; return `<button class="mat${estKodech(m) ? " kodech" : ""}" data-mat="${esc(m)}"><span class="emo" aria-hidden="true">${emojiMatiere(m)}</span><b>${esc(m)}</b>${n ? `<span class="badge">${n}</span>` : ""}</button>` };
+  const tout = matieresVues(k), kod = tout.filter(estKodech), gen = tout.filter(m => !estKodech(m));
+  return `<div class="mats">${gen.map(tuile).join("")}</div>${kod.length ? `<p class="groupe">Kodech</p><div class="mats">${kod.map(tuile).join("")}</div>` : ""}`;
+}
+
+/* ---------- Page d'une matière ---------- */
+function vueMatiere(v, m) {
+  const k = kid(), parent = parentOuvert;
+  const liste = acts(k.id).filter(a => a.enfant === k.id && matDe(a) === m && (parent || a.jeu !== false));
+  const aFaire = liste.filter(a => !termine(a)), faits = liste.filter(termine);
+  const carte = a => `<button class="tool act" data-go="act-${a.id}">${icone(a.outil)}<span><b>${esc(a.titre)}</b><span>${esc(etat(a))}</span></span></button>`;
+  const outils = OUTILS.filter(o => MATIERE_OUTILS.includes(o.id) || (o.id === "dictee" && /fran/i.test(m)));
+  const notes = liste.filter(a => a.res?.total); const moy = notes.length ? Math.round(100 * notes.reduce((s, a) => s + a.res.score / a.res.total, 0) / notes.length) : null;
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${parent ? "parent" : "enfant"}">← ${parent ? "Espace parent" : "Accueil"}</button>
+    <h2 class="titre-mat"><span class="emo">${emojiMatiere(m)}</span> ${esc(m)} <small>${esc(k.nom)} · ${esc(k.classe)}</small></h2>
+    <div class="tools"><button class="tool" data-prof="${esc(m)}">${icone("prof")}<span><b>Mon prof de ${esc(m)}</b><span>Il t'aide à trouver tout seul, sans donner la réponse</span></span></button></div>
+    ${aFaire.length ? `<h3>À faire</h3><div class="tools">${aFaire.map(carte).join("")}</div>` : `<p class="vide">Rien à faire en ${esc(m)} pour l'instant.</p>`}
+    ${faits.length ? `<h3>Déjà fait</h3><div class="tools">${faits.slice(0, 12).map(carte).join("")}</div>` : ""}
+    ${parent ? `<h3>Créer pour ${esc(k.nom)} en ${esc(m)}</h3><div class="tools">${outils.filter(o => o.id !== "prof").map(o => `<button class="tool" data-outil="${o.id}" data-m="${esc(m)}">${icone(o.id)}<span><b>${o.t}</b><span>${o.d}</span></span></button>`).join("")}</div>
+      <h3>Profil en ${esc(m)}</h3><form id="fdm" class="row"><label>Ce qui lui pose problème en ${esc(m)}<input name="dm" value="${esc(k.diffMat?.[m] || "")}" placeholder="ex. les accords, la table de 7"></label><div class="actions"><button class="btn alt">Enregistrer</button>${moy != null ? `<button class="btn alt" type="button" data-go="resultats-${encodeURIComponent(m)}">Résultats (${moy} % de réussite)</button>` : ""}</div></form><p class="note" id="dmok"></p>` : ""}</div>`;
+  const f = $("#fdm");
+  if (f) f.onsubmit = async e => { e.preventDefault(); const k2 = { ...kid(), diffMat: { ...kid().diffMat, [m]: f.dm.value.trim() } }; await sauverEnfant(k2); $("#dmok").textContent = "Enregistré : Claude en tiendra compte dans tout ce qu'il crée en " + m + "." };
 }
 function termine(a) {
   if (a.type === "doc") return !!a.vu;
@@ -99,7 +133,7 @@ function vueParent(v) {
       <div class="actions"><button class="btn alt" data-edit="${esc(k.id)}">Modifier</button><button class="btn alt" data-go="resultats">Résultats</button><button class="btn alt" data-go="reglages">Réglages</button></div>
       ${pret() ? "" : `<p class="alerte">Pour créer des activités, ${serveur() ? "connecte-toi" : "ajoute ta clé API"} dans <a href="#reglages">Réglages</a>.</p>`}
     </aside>
-    <section><div class="tools">${OUTILS.map(o => `<button class="tool" data-go="outil-${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
+    <section><h3 class="h-mat">Par matière</h3>${grilleMatieres(k)}<h3>Tous les outils</h3><div class="tools">${OUTILS.map(o => `<button class="tool" data-outil="${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
     ${(() => { const j = store.keys("job:").map(x => store.get(x)).filter(Boolean); return j.length ? `<h3>En préparation</h3><div class="liste">${j.map(x => `<div class="ligne"><span class="pastille" data-enfant="${esc(x.enfant || "")}"></span><b>${esc((OUTILS.find(o => o.id === x.sub) || { t: "Adaptation du soir suivant" }).t)}</b><span>${esc(nomDe(x.enfant))} · ${x.erreur ? "⚠️ " + esc(x.erreur) : "⏳ quelques minutes"}</span></div>`).join("")}</div>` : "" })()}
     <h3>Dernières créations</h3><div class="liste">${acts().slice(0, 10).map(a => `<button class="ligne" data-go="act-${a.id}"><span class="pastille" data-enfant="${esc(a.enfant)}"></span><b>${esc(a.titre)}</b><span>${esc(nomDe(a.enfant))} · ${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div></section></div>`;
 }
@@ -109,25 +143,31 @@ const nomDe = id => id === "famille" ? "Famille" : enfants().find(e => e.id === 
 function champ(n, l, val = "", ph = "", extra = "") { return `<label>${l}<input name="${n}" value="${esc(val)}" placeholder="${esc(ph)}" ${extra}></label>` }
 function blocPhotos(t, statut) { return `<label class="drop" id="drop">📷 ${t}${statut === "obligatoire" ? "" : ` <span class="note">(${statut})</span>`}<br><span class="note">Appuie pour prendre une photo ou choisir des images</span><input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>` }
 
-function vueOutil(v, id, pre = {}) {
+function vueOutil(v, id) {
   const o = OUTILS.find(x => x.id === id); if (!o) return aller("parent");
   const k = kid(); photos = [];
+  const pre = preOutil?.id === id ? preOutil : {};
+  if (pre.matiere) pre.matiere = normMatiere(pre.matiere, matieresDe(k));
+  const mat = (ph = "") => `<label>Matière<input name="matiere" list="lmat" value="${esc(pre.matiere || "")}" placeholder="${esc(ph)}" required autocomplete="off"><datalist id="lmat">${matieresDe(k).map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>`;
   const F = {
     orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe et photos de l'agenda", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", "", "ex. lundi 4 janvier")}</div>`,
-    fiche: () => `<div class="row">${champ("matiere", "Matière", "", "ex. Histoire")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
-    cours: () => `<div class="row">${champ("matiere", "Matière", "", "ex. SVT")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
-    test: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
-    eval: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
-    controle: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Symétrie centrale")}${champ("materiel", "Matériel", "", "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
+    fiche: () => `<div class="row">${mat("ex. Histoire")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
+    cours: () => `<div class="row">${mat("ex. Technologie")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
+    test: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
+    eval: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
+    controle: () => `<div class="row">${mat("ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Symétrie centrale")}${champ("materiel", "Matériel", "", "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
     dictee: () => `<label>Mots de la semaine<textarea name="mots" required placeholder="séparés par des virgules"></textarea></label><div class="row">${champ("notion", "Notion du moment", "", "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>${blocPhotos("Photo de la liste de mots", "facultatif")}`,
-    prof: () => `<div class="row">${champ("matiere", "Matière", "", "ex. Maths")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
+    prof: () => `<div class="row">${mat("ex. Houmach")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
     vacances: () => `<div class="row">${champ("univers", "Ses passions", k.passions, "le foot, la magie, les jeux vidéo")}</div>`,
-    film: () => `<div class="row">${champ("matiere", "Matière", "", "ex. SVT")}${champ("chapitre", "Chapitre", "", "ex. La respiration")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
+    film: () => `<div class="row">${mat("ex. Histoire")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
     heros: () => { const p = (k.passions || "").split(/,|\set\s/).map(s => s.trim()); return `<div class="row">${champ("p1", "Passion 1", p[0] || "")}${champ("p2", "Passion 2", p[1] || "")}${champ("detail", "Un détail à garder", "", "coiffure, lunettes, doudou")}</div>` },
   };
   const pour = o.fam ? "toute la famille" : `${esc(k.nom)} (${esc(k.classe)})`;
-  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Tous les outils</button>${icone(id)}<h2>${o.t}</h2><p class="note">Pour ${pour}${o.fam ? "" : " · change d'enfant en haut"}</p>
-    <form id="tform">${F[id]()}<div class="actions"><button class="btn k" id="go">${id === "heros" ? "Préparer le texte" : id === "prof" ? "Ouvrir le prof particulier" : "Créer"}</button></div></form><div id="out"></div></div>`;
+  // Ce que la mémoire demande toujours : ses passions et ce qui lui pose problème (demandés s'ils manquent)
+  const manque = !k.passions || !k.difficultes;
+  const profil = o.fam || id === "heros" ? "" : `<details class="profil-outil" ${manque ? "open" : ""}><summary>Adapté à ${esc(k.nom)} : ${esc(k.passions || "passions à compléter")}${k.difficultes ? " · " + esc(k.difficultes) : ""}</summary><div class="row"><label>Ce qu'${k.genre === "fille" ? "elle" : k.genre === "garçon" ? "il" : "il ou elle"} adore<input name="_passions" value="${esc(k.passions)}" placeholder="le foot, les mangas…"></label><label>Ce qui lui pose problème<input name="_difficultes" value="${esc(k.difficultes)}" placeholder="les accords, la table de 7…"></label></div><p class="note">Enregistré dans son profil : Claude s'en sert dans les exemples et les quiz de tous les outils.</p></details>`;
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${pre.matiere ? "matiere-" + encodeURIComponent(pre.matiere) : "parent"}">← ${pre.matiere ? esc(pre.matiere) : "Tous les outils"}</button>${icone(id)}<h2>${o.t}</h2><p class="note">Pour ${pour}${o.fam ? "" : " · change d'enfant en haut"}</p>
+    <form id="tform">${F[id]()}${profil}<div class="actions"><button class="btn k" id="go">${id === "heros" ? "Préparer le texte" : id === "prof" ? "Ouvrir le prof particulier" : "Créer"}</button></div></form><div id="out"></div></div>`;
   const inp = $("#files");
   if (inp) {
     inp.onchange = () => ajouterPhotos(inp.files);
@@ -151,7 +191,13 @@ function peindrePhotos() {
 const statut = (t, err) => { const o = $("#out"); if (!o) return; let s = o.querySelector(".status"); if (!s) { s = document.createElement("div"); o.prepend(s) } s.className = "status" + (err ? " err" : ""); s.textContent = t };
 
 async function lancer(o, val) {
-  const k = kid(), id = o.id;
+  let k = kid(); const id = o.id;
+  if ("_passions" in val) {
+    const p = val._passions.trim(), d = val._difficultes.trim(); delete val._passions; delete val._difficultes;
+    if (p !== (k.passions || "") || d !== (k.difficultes || "")) { k = { ...k, passions: p, difficultes: d }; await sauverEnfant(k) }
+  }
+  if (val.matiere) val.matiere = normMatiere(val.matiere, matieresDe(k));
+  if (id === "dictee") val.matiere = normMatiere("Français", matieresDe(k));
   if (id === "heros") return montrerTexte($("#out"), [["Le texte", herosTexte(k, val)]], etapesHeros(k));
   if (id === "prof") { chat = { matiere: val.matiere, photos: [...photos] }; return aller("prof") }
   if (o.photos === "obligatoire" && !photos.length) return statut("Ajoute au moins une photo.", true);
@@ -159,7 +205,7 @@ async function lancer(o, val) {
   const go = $("#go"); go.disabled = true; $("#out").innerHTML = "";
   statut("Claude lit les photos et prépare tout… compte 1 à 4 minutes ☕ Tu peux laisser cet écran ouvert.");
   tache = new AbortController();
-  const base = { enfant: o.fam ? "famille" : k.id, val, date: new Date().toISOString() };
+  const base = { enfant: o.fam ? "famille" : k.id, val, matiere: val.matiere || "", date: new Date().toISOString() };
   const LONG = ["orga", "fiche", "cours", "controle", "vacances"];
   const demande = sub => ask({
     system: SYSTEM, images: photos, schema: SCHEMAS[sub], effort: sub === "film" ? "medium" : "high", signal: tache.signal, long: LONG.includes(sub),
@@ -186,7 +232,7 @@ async function lancer(o, val) {
 /** Transforme une réponse de Claude en activité rangée chez l'enfant. */
 async function construire(sub, r, base) {
   const val = base.val || {};
-  const a = { id: uid(), enfant: base.enfant, outil: sub, date: base.date || new Date().toISOString() };
+  const a = { id: uid(), enfant: base.enfant, outil: sub, matiere: base.matiere || val.matiere || "", date: base.date || new Date().toISOString() };
   if (["orga", "fiche", "cours"].includes(sub)) Object.assign(a, { type: "doc", jeu: sub !== "orga", titre: { orga: "Orga de la semaine", fiche: "Fiches de révision", cours: "Cours illustré" }[sub] + (val.chapitre ? " · " + val.chapitre : val.matiere ? " · " + val.matiere : val.semaine ? " · " + val.semaine : ""), html: r.html, oral: r.oral, doutes: r.doutes, evaluations: r.evaluations });
   else if (sub === "dictee") Object.assign(a, { titre: r.titre || "Dictée", data: { titre: r.titre, intro: r.intro, cours: [], exercices: [...r.exercices, ...r.phrases.map(p => ({ type: "dictee", consigne: "Écris la phrase que tu entends.", choix: [], bonne: p, accepte: [], explication: "", indice: "Écoute-la autant de fois que tu veux, et pense aux accords." }))] } });
   else if (sub === "controle") Object.assign(a, { titre: `Contrôle · ${val.chapitre || val.matiere || ""}`, data: r, res: [] });
@@ -263,7 +309,7 @@ function rendreDoc(el, a, parent) {
   el.querySelectorAll("[data-prep]").forEach(x => x.onclick = () => {
     const e = a.evaluations[+x.dataset.prep];
     if (enfants().some(k => k.id === e.enfant)) { cur = e.enfant; store.set("cur", cur) }
-    location.hash = "outil-eval"; setTimeout(() => vueOutil($("#view"), "eval", e), 0);
+    preOutil = { id: "eval", matiere: e.matiere, chapitre: e.chapitre }; aller("outil-eval");
   });
 }
 
@@ -286,7 +332,7 @@ function rendreControle(el, a, k) {
 // Adapte automatiquement le soir suivant à partir des réponses
 async function adapter(a, k, i) {
   try {
-    const next = await ask({ system: SYSTEM, text: adapterPrompt(k, a.data.soirs[i + 1], i + 1, resumeResultats(a.res[i])), schema: SCHEMAS.adapter, effort: "medium" });
+    const next = await ask({ system: SYSTEM, text: adapterPrompt(k, { ...a.data.soirs[i + 1], matiere: a.matiere }, i + 1, resumeResultats(a.res[i])), schema: SCHEMAS.adapter, effort: "medium" });
     if (next.lot) { await store.set("job:" + uid(), { lot: next.lot, sub: "adapter", act: a.id, soir: i + 1 }); return suivreJobs() }
     a.data.soirs[i + 1] = next; a.adapte = (a.adapte || 0) + 1; await sauverAct(a);
   } catch (e) { console.warn("adaptation", e) }
@@ -326,7 +372,7 @@ function vueProf(v) {
   const k = kid();
   if (!chat) chat = { matiere: "", photos: [] };
   chat.msgs ||= [];
-  v.innerHTML = `<div class="panel"><button class="back" data-go="${parentOuvert ? "parent" : "enfant"}">← Retour</button>${icone("prof")}<h2>Le prof de ${esc(k.nom)}</h2>
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${parentOuvert ? "parent" : "enfant"}">← Retour</button>${icone("prof")}<h2>Le prof de ${esc(k.nom)}${chat.matiere ? " · " + esc(chat.matiere) : ""}</h2>
     ${pret() ? "" : `<p class="alerte">Le prof n'est pas encore branché : un parent doit ${serveur() ? "se connecter" : "ajouter la clé API"} dans Réglages.</p>`}
     <div class="chat" id="chat"></div>
     <label class="drop petit" id="drop">📷 Ajouter une photo de l'exercice<input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>
@@ -335,7 +381,13 @@ function vueProf(v) {
   $("#files").onchange = async () => { await ajouterPhotos($("#files").files); chat.photos = photos };
   peindreChat();
   $("#cform").onsubmit = e => { e.preventDefault(); const t = $("#cin").value.trim(); if (t) { $("#cin").value = ""; dire(t) } };
-  if (!chat.msgs.length) chat.msgs.push({ role: "assistant", content: `Salut ${k.nom} ! Sur quoi on travaille aujourd'hui ? Tu peux m'envoyer une photo de ton exercice.` });
+  if (!chat.matiere) {
+    $("#chat").innerHTML = `<div class="msg a">Salut ${esc(k.nom)} ! On travaille quelle matière ?</div>`;
+    $("#cform").style.display = "none"; $("#drop").style.display = "none";
+    $("#chat").insertAdjacentHTML("afterend", `<div class="mats choix-mat">${matieresDe(k).map(m => `<button class="mat" data-prof="${esc(m)}"><span class="emo">${emojiMatiere(m)}</span><b>${esc(m)}</b></button>`).join("")}</div>`);
+    return;
+  }
+  if (!chat.msgs.length) chat.msgs.push({ role: "assistant", content: `Salut ${k.nom} ! On travaille en ${chat.matiere}. C'est sur quoi ? Tu peux m'envoyer une photo de ton exercice ou de ton cours.` });
   peindreChat();
 }
 function peindreChat() {
@@ -358,10 +410,12 @@ async function dire(t) {
 }
 
 /* ---------- Résultats ---------- */
-function vueResultats(v) {
-  const k = kid(), liste = acts(k.id).filter(a => a.enfant === k.id && a.type !== "doc");
+function vueResultats(v, m) {
+  const k = kid(), liste = acts(k.id).filter(a => a.enfant === k.id && a.type !== "doc" && (!m || matDe(a) === m));
+  const parMat = [...new Set(liste.map(matDe))].map(x => { const n = liste.filter(a => matDe(a) === x && a.res?.total); return [x, n.length ? Math.round(100 * n.reduce((s, a) => s + a.res.score / a.res.total, 0) / n.length) : null] });
   const ratees = liste.flatMap(a => (a.outil === "controle" ? (a.res || []).filter(Boolean) : a.outil === "vacances" ? Object.values(a.res || {}) : a.res ? [a.res] : []).flatMap(r => r.details.filter(d => d && !d.ok).map(d => ({ ...d, act: a.titre }))));
-  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Retour</button><h2>Résultats de ${esc(k.nom)}</h2>
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${m ? "matiere-" + encodeURIComponent(m) : "parent"}">← Retour</button><h2>Résultats de ${esc(k.nom)}${m ? " en " + esc(m) : ""}</h2>
+    ${!m && parMat.length ? `<div class="mats">${parMat.map(([x, p]) => `<button class="mat" data-go="resultats-${encodeURIComponent(x || "Autre")}"><span class="emo">${emojiMatiere(x)}</span><b>${esc(x || "Autre")}</b><span class="note">${p == null ? "—" : p + " %"}</span></button>`).join("")}</div>` : ""}
     <div class="liste">${liste.map(a => `<button class="ligne" data-go="act-${a.id}"><b>${esc(a.titre)}</b><span>${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div>
     ${ratees.length ? `<h3>Questions à reprendre</h3><ul class="ratees">${ratees.slice(0, 30).map(d => `<li>${esc(d.consigne)} <span class="note">(${esc(d.act)} · a répondu « ${esc(d.reponse)} »)</span></li>`).join("")}</ul>
     <button class="btn k" id="revoir">Créer une évaluation sur ces erreurs</button>` : ""}</div>`;
@@ -369,9 +423,9 @@ function vueResultats(v) {
   if (b) b.onclick = async () => {
     b.disabled = true; b.textContent = "Création…";
     try {
-      const r = await ask({ system: SYSTEM, schema: SCHEMAS.eval, effort: "high", text: `${ctx(k)} Voici les questions que ${k.nom} a ratées récemment :\n${ratees.slice(0, 30).map(d => `- ${d.consigne} (a répondu « ${d.reponse} »)`).join("\n")}\nCrée une évaluation interactive de remédiation : une courte partie cours sur les notions en cause, puis 10 questions nouvelles sur les mêmes notions, du plus simple au plus dur.` });
-      if (r.lot) { await store.set("job:" + uid(), { lot: r.lot, sub: "eval", enfant: k.id, val: { chapitre: "mes erreurs" } }); suivreJobs(); b.textContent = "En préparation, elle apparaîtra dans quelques minutes."; return }
-      const a = await construire("eval", { ...r, titre: r.titre || "Revoir mes erreurs" }, { enfant: k.id }); aller("act-" + a.id);
+      const r = await ask({ system: SYSTEM, schema: SCHEMAS.eval, effort: "high", text: `${ctx(k, m)} Voici les questions que ${k.nom} a ratées récemment :\n${ratees.slice(0, 30).map(d => `- ${d.consigne} (a répondu « ${d.reponse} »)`).join("\n")}\nCrée une évaluation interactive de remédiation : une courte partie cours sur les notions en cause, puis 10 questions nouvelles sur les mêmes notions, du plus simple au plus dur.` });
+      if (r.lot) { await store.set("job:" + uid(), { lot: r.lot, sub: "eval", enfant: k.id, matiere: m, val: { chapitre: "mes erreurs", matiere: m } }); suivreJobs(); b.textContent = "En préparation, elle apparaîtra dans quelques minutes."; return }
+      const a = await construire("eval", { ...r, titre: r.titre || "Revoir mes erreurs" }, { enfant: k.id, matiere: m }); aller("act-" + a.id);
     } catch (e) { b.textContent = e.message; b.disabled = false }
   };
 }
@@ -410,6 +464,8 @@ function editer(id) {
   f.genre.value = k.genre || "";
   $("#swatches").innerHTML = Object.entries(COULEURS).map(([n, c]) => `<label title="${n}"><input type="radio" name="couleur" value="${n}" ${n === k.couleur ? "checked" : ""}><span style="background:${c}"></span></label>`).join("");
   for (const n of ["nom", "age", "passions", "difficultes"]) f[n].value = k[n] ?? "";
+  f.matieres.value = matieresDe(k).join(", ");
+  f.dataset.defaut = matieresClasse(k.classe).join(", ");
   $("#pdel").hidden = !k.id || enfants().length < 2;
   $("#dlg").showModal();
 }
@@ -419,6 +475,8 @@ $("#dlg").addEventListener("close", () => {
   if (r === "del") { liste = liste.filter(k => k.id !== id); cur = liste[0].id }
   if (r === "ok") {
     const d = Object.fromEntries(new FormData(f)); d.age = +d.age || "";
+    const lm = d.matieres.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+    d.matieres = !lm.length || lm.join(", ") === f.dataset.defaut ? null : lm; // vide ou inchangé = suit la classe
     const nid = id || (d.nom.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "") || "enfant") + uid().slice(-3);
     const k = { ...liste.find(x => x.id === id), ...d, id: nid };
     liste = id ? liste.map(x => x.id === id ? k : x) : [...liste, k]; cur = nid;
@@ -447,11 +505,14 @@ function icone(id) {
 
 /* ---------- Événements ---------- */
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-go],[data-kid],[data-edit],[data-rm],[data-copy],#mode,[data-say]"); if (!t) return;
+  const t = e.target.closest("[data-go],[data-kid],[data-edit],[data-rm],[data-copy],#mode,[data-say],[data-mat],[data-outil],[data-prof]"); if (!t) return;
   if (t.closest(".items")) return; // géré par le moteur de jeu
   if (t.dataset.say != null) return parler(t.dataset.say);
   if (t.dataset.go) return aller(t.dataset.go);
-  if (t.dataset.kid) { cur = t.dataset.kid; store.set("cur", cur); const h = location.hash.slice(1); if (h.startsWith("act-") || h === "prof") aller(parentOuvert ? "parent" : "enfant"); else route(); return }
+  if (t.dataset.mat != null) return aller("matiere-" + encodeURIComponent(t.dataset.mat));
+  if (t.dataset.outil) { preOutil = { id: t.dataset.outil, matiere: t.dataset.m || "" }; return aller("outil-" + t.dataset.outil) }
+  if (t.dataset.prof != null) { chat = { matiere: t.dataset.prof, photos: [] }; return location.hash.slice(1) === "prof" ? vueProf($("#view")) : aller("prof") }
+  if (t.dataset.kid) { cur = t.dataset.kid; store.set("cur", cur); const h = location.hash.slice(1); if (h.startsWith("act-") || h === "prof" || h.startsWith("matiere-")) aller(parentOuvert ? "parent" : "enfant"); else route(); return }
   if (t.dataset.edit != null) return editer(t.dataset.edit);
   if (t.dataset.rm != null) { photos.splice(+t.dataset.rm, 1); if (chat) chat.photos = photos; return peindrePhotos() }
   if (t.dataset.copy) { const x = $("#" + t.dataset.copy).textContent; navigator.clipboard.writeText(x).then(() => t.textContent = "Copié ✓", () => t.textContent = "Sélectionne le texte pour le copier"); return }

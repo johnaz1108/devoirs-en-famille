@@ -8,6 +8,57 @@ export const ENFANTS_DEPART = [
   { id: "aaron", nom: "Aaron", age: 12, classe: "5e", couleur: "Bleu ciel", passions: "", difficultes: "", genre: "garçon" },
 ];
 
+/* ---------- Matières ---------- */
+const CYCLES = [
+  [["PS", "MS", "GS"], ["Langage", "Graphisme et écriture", "Nombres et formes", "Explorer le monde"]],
+  // Matières données par le parent pour l'école des enfants (modifiables dans chaque profil)
+  [["CP", "CE1", "CE2", "CM1", "CM2", "6e", "5e", "4e", "3e"], ["Français", "Maths", "Histoire", "Géographie", "EMC", "Technologie", "SVT", "Anglais", "Musique", "Ivrith", "Houmach", "Michna", "Neviim"]],
+  [["2nde"], ["Français", "Maths", "Histoire-Géo", "SVT", "Physique-Chimie", "SES", "Anglais", "LV2", "EMC"]],
+  [["1re"], ["Français", "Maths", "Histoire-Géo", "Enseignement scientifique", "Anglais", "LV2", "EMC", "Spécialité 1", "Spécialité 2"]],
+  [["Terminale"], ["Philosophie", "Maths", "Histoire-Géo", "Enseignement scientifique", "Anglais", "LV2", "EMC", "Spécialité 1", "Spécialité 2"]],
+];
+export const matieresClasse = c => (CYCLES.find(([cl]) => cl.includes(c)) || CYCLES[1])[1];
+export const matieresDe = k => (k.matieres?.length ? k.matieres : matieresClasse(k.classe));
+const EMO = { ivrith: "🔤", houmach: "📜", michna: "📗", neviim: "📙", guemara: "📕", halakha: "🕯️", kodech: "✡️", geographie: "🗺️", histoire: "🏛️", francais: "📖", langage: "🗣️", graphisme: "✏️", nombres: "🔢", maths: "🔢", questionner: "🌍", explorer: "🌍", sciences: "🔬", svt: "🌱", physique: "⚗️", technologie: "⚙️", anglais: "💬", lv2: "🗣️", espagnol: "🗣️", allemand: "🗣️", italien: "🗣️", emc: "⚖️", arts: "🎨", musique: "🎵", eps: "⚽", philosophie: "🤔", ses: "📈", enseignement: "🔬", specialite: "⭐", toutes: "🎒" };
+const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+export const emojiMatiere = m => { const n = norm(m); return Object.entries(EMO).find(([c]) => n.startsWith(c))?.[1] || "📚" };
+export const KODECH = ["Houmach", "Michna", "Neviim", "Guemara", "Halakha", "Parasha", "Dinim", "Kodech", "Torah"];
+export const estKodech = m => KODECH.some(x => norm(x) === norm(m));
+// Pour chaque forme reconnue : les noms possibles dans la liste de l'enfant, dans l'ordre de préférence.
+const ALIAS = [
+  [/^(francais|lecture|orthographe|grammaire|conjugaison|vocabulaire|ecriture|redaction|dictee|poesie|litterature|etudedelalangue)/, ["Français"]],
+  [/^(math|calcul|numeration|geometrie|mesure|problemes)/, ["Maths"]],
+  [/^(histoiregeo|hg$|histgeo)/, ["Histoire-Géo", "Histoire"]],
+  [/^histoire/, ["Histoire", "Histoire-Géo"]],
+  [/^geo/, ["Géographie", "Histoire-Géo"]],
+  [/^(svt|sciencesdelavie|biologie)/, ["SVT", "Sciences", "Sciences et technologie"]],
+  [/^(physique|chimie|pc$)/, ["Physique-Chimie", "Sciences"]],
+  [/^techno/, ["Technologie", "Sciences et technologie"]],
+  [/^(anglais|english)/, ["Anglais"]],
+  [/^(ivrith?|hebreu|lashon|langue hebraique)/, ["Ivrith", "LV2"]],
+  [/^(houmach|chumash|houmash|torah|parasha|paracha|bereshit|chemot)/, ["Houmach", "Kodech"]],
+  [/^(michna|mishna|mishnah|mishnayot)/, ["Michna", "Kodech"]],
+  [/^(neviim|nevihim|prophetes|navi)/, ["Neviim", "Kodech"]],
+  [/^(guemara|gemara|talmud)/, ["Guemara", "Kodech"]],
+  [/^(halakha|halacha|dinim)/, ["Halakha", "Dinim", "Kodech"]],
+  [/^(espagnol|allemand|italien|arabe|chinois|portugais|lv2)/, ["LV2"]],
+  [/^(emc|moral|civique)/, ["EMC"]],
+  [/^(arts|artsplastiques|dessin)/, ["Arts plastiques"]],
+  [/^(musique|educationmusicale|chant)/, ["Musique"]],
+  [/^(eps|sport)/, ["EPS"]],
+  [/^(questionner|qlm|decouvertedumonde)/, ["Questionner le monde"]],
+  [/^scien/, ["Sciences", "Sciences et technologie", "SVT"]],
+];
+/** Range un nom de matière libre (« mathématiques », « HG »…) dans la liste de l'enfant. */
+export function normMatiere(txt, liste) {
+  const n = norm(txt); if (!n) return "";
+  const exact = liste.find(m => norm(m) === n); if (exact) return exact;
+  const alias = ALIAS.find(([r]) => r.test(n))?.[1];
+  if (alias) { for (const a of alias) { const m = liste.find(x => norm(x) === norm(a)); if (m) return m } return alias[0] }
+  const proche = liste.find(m => norm(m).startsWith(n) || n.startsWith(norm(m))); if (proche) return proche;
+  const t = String(txt).trim(); return t[0].toUpperCase() + t.slice(1);
+}
+
 /* ---------- Schémas JSON (sorties structurées) ---------- */
 const S = t => ({ type: "string", description: t });
 const A = (items, t) => ({ type: "array", items, ...(t ? { description: t } : {}) });
@@ -51,11 +102,14 @@ export const SCHEMAS = {
 };
 
 /* ---------- Contexte enfant ---------- */
-export function ctx(k) {
-  const il = k.genre === "fille" ? "elle" : k.genre === "garçon" ? "il" : "il ou elle";
-  return `Élève : ${k.nom}, ${k.age} ans, en ${k.classe}.` +
+export const il = k => k.genre === "fille" ? "elle" : k.genre === "garçon" ? "il" : "il ou elle";
+export function ctx(k, matiere) {
+  const dm = matiere && k.diffMat?.[matiere];
+  return `Élève : ${k.nom}, ${k.age} ans, en ${k.classe}${k.genre ? " (" + (k.genre === "fille" ? "une fille : accorde au féminin" : "un garçon") + ")" : ""}.` + (matiere ? ` Matière : ${matiere}.` : "") +
     (k.passions ? ` Ce qu'${il} adore : ${k.passions}. Sers-t'en dans les exemples, les mises en situation et les quiz (sans logo, marque, club ou joueur réel).` : "") +
-    (k.difficultes ? ` Ce qui lui pose problème : ${k.difficultes} : insiste dessus avec bienveillance.` : "") +
+    (k.difficultes ? ` Ce qui lui pose problème en général : ${k.difficultes}.` : "") +
+    (dm ? ` En ${matiere}, ce qui lui pose problème : ${dm}.` : "") +
+    (k.difficultes || dm ? " Insiste dessus avec bienveillance." : "") +
     (k.age < 8 ? " Il apprend à lire : phrases très courtes, mots simples, consignes de quelques mots." : "");
 }
 
@@ -66,7 +120,8 @@ export const SYSTEM = `Tu es le prof particulier et l'assistant pédagogique d'u
 - Tu ne fais jamais le travail à la place de l'élève : tu guides avec des questions et des indices.
 - Si tu as un doute sur une réponse, tu le dis au lieu d'inventer.
 - Aucun nom d'école. Aucun logo, marque, club ou personnage existant.
-- Tu réponds en français.`;
+- Tu réponds en français.
+- Ivrith et Kodech (Houmach, Michna, Neviim…) : tu respectes le texte et la méthode de l'enseignant ; tu recopies l'hébreu exactement comme dans le cours (avec les nekoudot s'il y en a), sans rien inventer ni interpréter au-delà du cours ; les explications restent en français.`;
 
 const FORMAT = `FORMAT du champ html :
 - Uniquement du HTML, sans <html>, <head>, <style>, <script>, ni attribut style.
@@ -76,9 +131,11 @@ const FORMAT = `FORMAT du champ html :
 
 /* ---------- Prompts ---------- */
 export function prompt(id, v, k, enfants) {
+  const C = ctx(k, v.matiere), IL = k ? il(k) : "il";
   switch (id) {
     case "orga": return `Voici les devoirs de mes enfants pour la semaine${v.semaine ? " du " + v.semaine : ""} : captures d'École Directe et photos de l'agenda. Organise la semaine.
-Enfants : ${enfants.map(e => `${e.nom} (${e.classe}, identifiant "${e.id}")`).join(", ")}.
+Enfants : ${enfants.map(e => `${e.nom} (${e.classe}, identifiant "${e.id}", couleur ${e.couleur})`).join(", ")}.
+Matières de chaque enfant (utilise exactement ces noms, dans le planning et dans « evaluations ») : ${enfants.map(e => `${e.nom} : ${matieresDe(e).join(", ")}`).join(" ; ")}.
 - Une page A4 imprimable (deux au maximum). Un bloc par soir, du dimanche au vendredi, seulement les soirs qui ont du travail.
 - Dans chaque soir, une ligne par enfant concerné, marquée avec l'attribut data-enfant="identifiant" (sa couleur s'applique toute seule).
 - Pour chaque soir, sépare bien « Pour demain » et « Révisions pour les évaluations à venir ».
@@ -88,16 +145,16 @@ Enfants : ${enfants.map(e => `${e.nom} (${e.classe}, identifiant "${e.id}")`).jo
 - S'il manque une info ou si deux dates se contredisent, pose la question dans un div.questions en fin de page et dans « doutes ».
 - Liste aussi chaque évaluation annoncée dans « evaluations ».
 ${FORMAT}`;
-    case "fiche": return `${ctx(k)} Matière : ${v.matiere || "voir le cours"}.
+    case "fiche": return `${C} Matière : ${v.matiere || "voir le cours"}.
 À partir du cours en photo, prépare une fiche de révision par chapitre, une page A4 chacune.
 - Uniquement ce qui est dans le cours : n'ajoute rien.
 - Les notions clés en <strong>, les définitions dans un div.def.
 - Un schéma ou pictogramme SVG simple pour chaque notion.
 - Une couleur par chapitre (c1, c2…).
-- À la fin de chaque fiche, un div.quiz avec 3 questions pour vérifier qu'il a compris, sans les réponses.
+- À la fin de chaque fiche, un div.quiz avec 3 questions pour vérifier qu'${IL} a compris, sans les réponses.
 - Dans « oral », des questions que le parent posera à voix haute pour vérifier que le cours est parfaitement su, avec la réponse attendue (elles ne sont pas imprimées).
 ${FORMAT}`;
-    case "cours": return `Tu es professeur de ${v.matiere || "la matière du cours"}, avec un vrai œil de directeur artistique. ${ctx(k)}
+    case "cours": return `Tu es professeur de ${v.matiere || "la matière du cours"}, avec un vrai œil de directeur artistique. ${C}
 Crée un document A4 portrait à lire sur écran, dans cet ordre :
 1. La carte du chapitre sur une page : l'idée centrale expliquée simplement et le lien entre les notions (schéma SVG).
 2. Une fiche par notion, une page maximum : titre court ; div.def ; schéma SVG simple (si le cours contient un schéma, refais-le fidèlement) ; div.cle ; div.situation (mise en situation concrète et exacte) ; div.astuce (image, comparaison ou rime pour s'en souvenir).
@@ -107,7 +164,7 @@ Règles : droit au but, à peu près une page de fiche par page de cours photogr
 Style : l'élève aime ${v.univers || k.passions || "des univers variés"}. Habille le document avec les codes de ces univers (décors SVG, niveaux, barre de progression, tableau de score…). Trois couleurs maximum : choisis une classe c1…c6 et garde-la partout.
 Relis chaque affirmation contre le cours avant de répondre.
 ${FORMAT}`;
-    case "film": return `${ctx(k)} Lis les photos du cours et remplis deux textes pour NotebookLM. Remplace chaque crochet à partir du cours et du profil, garde tout le reste mot pour mot.
+    case "film": return `${C} Lis les photos du cours et remplis deux textes pour NotebookLM. Remplace chaque crochet à partir du cours et du profil, garde tout le reste mot pour mot.
 Texte 1 : « Univers de ${v.univers || k.passions || "[CE QU'IL ADORE]"}, dessin animé dynamique aux traits épais. Un personnage héros d'environ ${k.age} ans évolue dans [DÉCOR LIÉ AU CHAPITRE] et progresse niveau par niveau. Décors sombres en [2 COULEURS] qui s'illuminent à chaque réussite. Cadrages spectaculaires, gros plans expressifs, effets de mouvement. Barre de progression et badges. Très peu de texte, écrit en gros, uniquement en français. Aucun écran vide. »
 Texte 2 : « Vidéo en français pour un élève de ${k.classe} qui trouve ${v.matiere || "[MATIÈRE]"} ennuyeux. Chapitre : ${v.chapitre || "[TITRE DU CHAPITRE]"}. Durée : 5 à 6 minutes.
 Raconte-le comme ${v.format || "une quête"} : chaque notion est un niveau avec une mission, le boss final est [LA GRANDE QUESTION DU CHAPITRE].
@@ -116,24 +173,24 @@ Notions obligatoires, dans l'ordre : [NOTIONS DU COURS].
 Ton : tutoiement, phrases courtes, un peu d'humour, jamais bébé. Explique chaque mot difficile avec un exemple de la vie ${k.age < 9 ? "d'un enfant de son âge" : "d'un ado"}. Aucune intro du type « dans cette vidéo ».
 Tous les textes à l'écran sont en français. Quand tu annonces une liste, affiche tous ses éléments.
 Fin : 3 choses à retenir, puis un quiz de 5 questions. 5 secondes de silence, et la réponse apparaît seulement après. »`;
-    case "eval": return `${ctx(k)} Prépare l'évaluation de ${k.nom} en ${v.matiere || "voir les photos"}${v.chapitre ? ", chapitre « " + v.chapitre + " »" : ""}.
+    case "eval": return `${C} Prépare l'évaluation de ${k.nom} en ${v.matiere || "voir les photos"}${v.chapitre ? ", chapitre « " + v.chapitre + " »" : ""}.
 Inspire-toi des cours et des exercices en photo${v.chapitre && !v.nbPhotos ? " (pas de photo : pars du programme officiel de " + k.classe + " et dis-le dans l'intro)" : ""}.
 1. « cours » : reprends les notions clés, les définitions à connaître par cœur, les méthodes et les pièges à éviter, une entrée par notion.
 2. « exercices » : une évaluation interactive de 10 à 15 questions, niveau ${v.niveau || "moyen"}, du plus simple au plus dur, dans le style des exercices du cours. Varie les types. Ce qui se trace, se construit ou demande une rédaction longue est de type « papier ».
 Chaque question a un indice et une explication.`;
-    case "controle": return `${ctx(k)} Aide-moi à préparer ${k.nom} à son contrôle de ${v.matiere || "voir les photos"}${v.chapitre ? " sur « " + v.chapitre + " »" : ""}, dans 3 jours. ${k.nom} stresse facilement ; je suis à ses côtés.
+    case "controle": return `${C} Aide-moi à préparer ${k.nom} à son contrôle de ${v.matiere || "voir les photos"}${v.chapitre ? " sur « " + v.chapitre + " »" : ""}, dans 3 jours. ${k.nom} stresse facilement ; je suis à ses côtés.
 Parcours de 3 soirs de 30 minutes :
 - Soir 1 : un petit test de 4 à 6 questions pour voir ce qui coince, puis le cours (définitions, méthodes, pièges) dans « cours ».
 - Soir 2 : les définitions dans « cours », puis le contrôle blanc 1 (8 à 12 questions).
 - Soir 3 : un récap court dans « cours », puis le contrôle blanc 2, différent du premier.
 « mot » : un mot qui rassure. « materiel » : le matériel à préparer${v.materiel ? " (le parent a cité : " + v.materiel + ")" : ""}.
 Ce qui se dessine ou se construit est de type « papier ». Pars des photos du cours ; s'il ne suffit pas, complète avec le programme de ${k.classe} en vigueur et signale ce que tu ajoutes dans l'intro du soir concerné.`;
-    case "dictee": return `${ctx(k)} Prépare une dictée interactive pour ${k.nom}.
+    case "dictee": return `${C} Prépare une dictée interactive pour ${k.nom}.
 Mots de la semaine : ${v.mots}.
 Notion à travailler : ${v.notion || "celle des mots de la semaine"}.
 - « exercices » : 8 à 10 exercices d'entraînement variés (qcm, saisie, vraifaux) sur l'orthographe de ces mots et sur la notion. Pas de type dictee.
 - « phrases » : une dictée de ${v.nb || 2} phrases qui utilisent l'ensemble des mots de la semaine et la notion, au niveau de ${k.classe}${k.passions ? ", dans l'univers de ses passions" : ""}.`;
-    case "vacances": return `${ctx(k)} Les vacances approchent. Crée un parcours ludique de 10 jours pour réviser tout le premier trimestre de ${k.classe} selon le programme officiel, 10 minutes maximum par jour.
+    case "vacances": return `${C} Les vacances approchent. Crée un parcours ludique de 10 jours pour réviser tout le premier trimestre de ${k.classe} selon le programme officiel, 10 minutes maximum par jour.
 Chaque jour mêle français et maths (6 à 8 exercices courts et variés), avec une difficulté qui monte doucement. L'habillage (titre du parcours, noms des niveaux, mise en scène, exemples) colle à ses passions : ${v.univers || k.passions || "jeux, aventure"}.
 Chaque exercice a un indice. Pas de type papier ni dictee.`;
   }
@@ -143,14 +200,14 @@ export function profSystem(k, v) {
   return `${SYSTEM}
 
 Tu es maintenant le prof particulier de ${k.nom} (${k.age} ans, ${k.classe})${v.matiere ? ", en " + v.matiere : ""}. C'est ${k.nom} qui t'écrit.
-${ctx(k)}
+${C}
 - Une étape à la fois. Pose une question, attends sa réponse.
 - Réponses courtes : 4 phrases au maximum, texte simple sans mise en forme.
 - S'il te demande la réponse directement, donne un indice de plus, jamais la réponse.`;
 }
 
 export function adapterPrompt(k, act, soir, resultats) {
-  return `${ctx(k)} Voici les réponses de ${k.nom} au soir ${soir} de sa préparation de contrôle « ${act.titre || ""} » :
+  return `${C} Voici les réponses de ${k.nom} au soir ${soir} de sa préparation de contrôle « ${act.titre || ""} » :
 ${resultats}
 Adapte le soir suivant (ci-dessous en JSON) : garde la même structure, renforce ce qui a été raté, allège ce qui est acquis, ajoute un mot d'encouragement personnalisé dans l'intro.
 ${JSON.stringify(act)}`;
