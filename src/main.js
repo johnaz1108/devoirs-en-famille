@@ -4,7 +4,7 @@ import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
 import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx, matieresDe, matieresClasse, normMatiere, emojiMatiere, estKodech } from "./tools.js";
 import { programmeDe, notionsDe, texteProgramme } from "./programme.js";
 import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
-import { afficherPages, pdf, coursEnPages, ajuster, orgaHTML, tenirSurUnePage } from "./pages.js";
+import { afficherPages, pdf, coursEnPages, ajuster, orgaHTML, tenirSurUnePage, dicteeEnPages } from "./pages.js";
 import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
 
 /* ---------- État ---------- */
@@ -390,10 +390,12 @@ function rendreAct(el, a, parent) {
   if (a.type === "doc") return rendreDoc(corps, a, parent);
   if (parent) {
     const bar = document.createElement("div"); bar.className = "actions";
-    bar.innerHTML = `${a.data.cours?.length || a.outil === "controle" ? `<button class="btn alt" data-pdfcours>Partie cours en PDF</button>` : ""}<button class="btn alt" data-voir>Voir les réponses de ${esc(k.nom)}</button><button class="btn alt danger" data-suppr>Supprimer</button>`;
+    bar.innerHTML = `${a.outil === "dictee" ? `<button class="btn k" data-papier>Version papier (PDF)</button>` : ""}${a.data.cours?.length || a.outil === "controle" ? `<button class="btn alt" data-pdfcours>Partie cours en PDF</button>` : ""}<button class="btn alt" data-voir>Voir les réponses de ${esc(k.nom)}</button><button class="btn alt danger" data-suppr>Supprimer</button>`;
     el.insertBefore(bar, corps);
     bar.querySelector("[data-suppr]").onclick = async () => { if (bar.dataset.sure) { await store.set("act:" + a.id, null); aller("parent") } else { bar.dataset.sure = 1; bar.querySelector("[data-suppr]").textContent = "Confirmer la suppression" } };
     bar.querySelector("[data-voir]").onclick = () => { const p = document.createElement("pre"); p.className = "resume"; p.textContent = a.outil === "controle" ? (a.res || []).map((r, i) => `Soir ${i + 1}\n${resumeResultats(r)}`).join("\n\n") || "Pas encore fait." : a.outil === "vacances" ? Object.entries(a.res || {}).map(([j, r]) => `Jour ${+j + 1} : ${r.score}/${r.total}`).join("\n") || "Pas encore commencé." : resumeResultats(a.res); bar.after(p) };
+    const pp = bar.querySelector("[data-papier]");
+    if (pp) pp.onclick = async () => { const tmp = document.createElement("div"); tmp.className = "hors-ecran"; document.body.append(tmp); afficherPages(tmp, dicteeEnPages(a, k.nom)); pp.disabled = true; try { await pdf(tmp, nomFichier(a, "dictee-papier"), pp) } catch (e) { alert("PDF non créé : " + e.message) } finally { tmp.remove(); pp.disabled = false; pp.textContent = "Version papier (PDF)" } };
     const pc = bar.querySelector("[data-pdfcours]");
     if (pc) pc.onclick = async () => { const tmp = document.createElement("div"); tmp.className = "hors-ecran"; document.body.append(tmp); const d = a.outil === "controle" ? { titre: a.titre, cours: a.data.soirs.flatMap(s => s.cours || []) } : a.data; afficherPages(tmp, coursEnPages(d)); pc.disabled = true; try { await pdf(tmp, nomFichier(a, "cours"), pc) } finally { tmp.remove(); pc.disabled = false; pc.textContent = "Partie cours en PDF" } };
   }

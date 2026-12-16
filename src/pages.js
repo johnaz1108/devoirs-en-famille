@@ -83,3 +83,26 @@ export function tenirSurUnePage(page) {
   for (let fs = 14; fs >= 7; fs -= 0.5) { page.style.setProperty("--fs", fs + "px"); if (page.scrollHeight <= 1123) return fs }
   return 7;
 }
+
+/** Dictée en version papier (sans appel à Claude) : exercices à trous, page de dictée, page parent avec texte et corrigé. */
+export function dicteeEnPages(act, prenom = "") {
+  const d = act.data || {}, ex = (d.exercices || []).filter(e => e.type !== "dictee"), phrases = (d.exercices || []).filter(e => e.type === "dictee").map(e => e.bonne);
+  const trou = `<span class="trou"></span>`;
+  const item = e => e.type === "qcm" ? `${esc(e.consigne)}<div class="choix-papier">${e.choix.map(c => `<span>☐ ${esc(c)}</span>`).join("")}</div>`
+    : e.type === "vraifaux" ? `${esc(e.consigne)} <span class="vf">☐ Vrai ☐ Faux</span>`
+    : `${esc(e.consigne)}<br>${trou}`;
+  const pied = n => `<div class="pied">Marelle · Les devoirs, case après case<span>${n}</span></div>`;
+  const tete = (t, s) => `<div class="tete-papier"><div class="titre-p">${esc(t)}</div><div class="sous-p">${s}</div></div>`;
+  const titre = d.titre || act.titre || "Dictée";
+  const coupe = p => esc(p).replace(/([,;:])\s/g, '$1 <b class="cut">/</b> ').replace(/\s(et|avec|pour|qui|quand)\s/g, ' <b class="cut">/</b> $1 ');
+  return `<section class="page dictee-papier">${tete(titre, `${esc(prenom)} · Entraînement · Date : ……………`)}
+    ${d.intro ? `<div class="sous-p">${esc(d.intro)}</div>` : ""}
+    <ol class="ex-papier">${ex.map(e => `<li>${item(e)}${e.indice ? `<div class="aide-p">Indice : ${esc(e.indice)}</div>` : ""}</li>`).join("")}</ol>${pied("Page 1 · pour " + esc(prenom))}</section>
+  <section class="page dictee-papier">${tete("La dictée", "Écris sous la dictée, puis relis-toi.")}
+    <div class="lignes">${"<div></div>".repeat(18)}</div>
+    <div class="relire"><b>Ma relecture</b><br>☐ les accords (pluriel, féminin) &nbsp; ☐ les terminaisons des verbes<br>☐ les accents &nbsp; ☐ la ponctuation et les majuscules</div>${pied("Page 2 · pour " + esc(prenom))}</section>
+  <section class="page dictee-papier">${tete("Pour le parent", "Texte à dicter et corrigé. À garder de côté.")}
+    <div class="h-p">Texte à dicter</div><p class="note-p">Lis tout le texte une fois, puis dicte groupe par groupe (marqués par <b class="cut">/</b>), deux fois chacun, en donnant la ponctuation. Relis tout à la fin.</p>
+    <div class="texte-dicte">${phrases.map(p => `<p>${coupe(p)}</p>`).join("")}</div>
+    <div class="h-p">Corrigé des exercices</div><ol class="corrige">${ex.map(e => `<li><b>${esc(e.bonne)}</b>${e.explication ? ` · ${esc(e.explication)}` : ""}</li>`).join("")}</ol>${pied("Page 3 · pour le parent")}</section>`;
+}
