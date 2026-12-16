@@ -90,7 +90,13 @@ export const ACTIVITE = O({
 const HTMLDOC = (extra = {}) => O({ html: S("Le document, en HTML selon le FORMAT décrit"), doutes: S("Ce qui était illisible, manquant ou contradictoire ; vide sinon"), ...extra });
 
 export const SCHEMAS = {
-  orga: HTMLDOC({ evaluations: A(O({ enfant: S("identifiant de l'enfant"), matiere: S("matière"), chapitre: S("chapitre ou sujet"), date: S("date de l'évaluation telle qu'écrite") }), "Chaque évaluation/contrôle annoncé") }),
+  orga: O({
+    titreSemaine: S("ex. « Semaine du dimanche 29 novembre au lundi 7 décembre 2026 »"),
+    evaluations: A(O({ enfant: S("identifiant de l'enfant"), matiere: S("matière, nom exact de sa liste"), chapitre: S("chapitre ou contenu, court"), type: S("DST, contrôle, évaluation, dictée, récitation, oral…"), date: S("date au format AAAA-MM-JJ, vide si inconnue"), jour: S("jour court, ex. « Mar 1 »") }), "Chaque évaluation annoncée, dans l'ordre des dates"),
+    soirs: A(O({ jour: S("ex. « Dimanche 29 novembre »"), note: S("une remarque très courte sur la soirée (ex. « Grosse soirée de révision »), ou vide"), devoirs: A(O({ enfant: S("identifiant"), matiere: S("matière"), texte: S("le devoir pour le lendemain, court et précis") })), revisions: A(O({ enfant: S("identifiant"), matiere: S("matière"), texte: S("ex. « Chapitres 1 à 3 (DST jeudi 3) : Préparer l'évaluation interactive »") })) }), "Un soir par jour qui a du travail, dans l'ordre"),
+    questions: A(O({ enfant: S("identifiant, ou vide si toute la famille"), texte: S("la question au parent") }), "Ce qui manque ou se contredit"),
+    doutes: S("Résumé de ce qui était illisible ou contradictoire ; vide sinon"),
+  }),
   fiche: HTMLDOC({ oral: A(O({ q: S("question à poser à l'oral"), r: S("réponse attendue") })) }),
   cours: HTMLDOC(),
   film: O({ texte1: S("Texte 1 rempli"), texte2: S("Texte 2 rempli"), doutes: S("mots illisibles ou infos manquantes, vide sinon") }),
@@ -133,18 +139,16 @@ const FORMAT = `FORMAT du champ html :
 export function prompt(id, v, k, enfants) {
   const C = ctx(k, v.matiere), IL = k ? il(k) : "il";
   switch (id) {
-    case "orga": return `Voici les devoirs de mes enfants pour la semaine${v.semaine ? " du " + v.semaine : ""} : captures d'École Directe et photos de l'agenda. Organise la semaine.
-Enfants : ${enfants.map(e => `${e.nom} (${e.classe}, identifiant "${e.id}", couleur ${e.couleur})`).join(", ")}.
-Matières de chaque enfant (utilise exactement ces noms, dans le planning et dans « evaluations ») : ${enfants.map(e => `${e.nom} : ${matieresDe(e).join(", ")}`).join(" ; ")}.
-- Une page A4 imprimable (deux au maximum). Un bloc par soir, du dimanche au vendredi, seulement les soirs qui ont du travail.
-- Dans chaque soir, une ligne par enfant concerné, marquée avec l'attribut data-enfant="identifiant" (sa couleur s'applique toute seule).
-- Pour chaque soir, sépare bien « Pour demain » et « Révisions pour les évaluations à venir ».
-- Pour toute révision en vue d'un contrôle, écris « Préparer l'évaluation interactive ».
-- Étale les révisions sur 2 ou 3 soirs avant chaque contrôle, jamais tout la veille. Équilibre la charge de chaque soir.
+    case "orga": return `Voici les devoirs de mes enfants pour la semaine${v.semaine ? " du " + v.semaine : ""} : captures d'École Directe et photos de l'agenda. Organise-moi la semaine.
+Enfants : ${enfants.map(e => `${e.nom} (${e.classe}, identifiant "${e.id}", couleur ${e.couleur})`).join(", ")}. Les couleurs s'appliquent toutes seules grâce aux identifiants.
+Matières de chaque enfant (utilise exactement ces noms) : ${enfants.map(e => `${e.nom} : ${matieresDe(e).join(", ")}`).join(" ; ")}.
+- « evaluations » : toutes les évaluations de la semaine (DST, contrôles, dictées, récitations…), avec leur jour.
+- « soirs » : pour chaque soir, sépare bien les devoirs pour le lendemain (« devoirs ») et les révisions pour les évaluations à venir (« revisions »).
+- Pour toute révision en vue d'un contrôle, écris « Préparer l'évaluation interactive » dans le texte.
+- Étale les révisions sur 2 ou 3 soirs avant chaque contrôle, jamais tout la veille, et équilibre la charge de chaque soir. Signale une grosse soirée dans « note ».
+- Textes très courts : tout doit tenir sur une seule page A4.
 - N'invente aucun devoir : seulement ce qui est lisible.
-- S'il manque une info ou si deux dates se contredisent, pose la question dans un div.questions en fin de page et dans « doutes ».
-- Liste aussi chaque évaluation annoncée dans « evaluations ».
-${FORMAT}`;
+- S'il manque une info ou si deux dates se contredisent, pose-moi la question dans « questions » (ex. une dictée annoncée sans la liste de mots).`;
     case "fiche": return `${C} Matière : ${v.matiere || "voir le cours"}.
 ${v.nbPhotos ? "À partir du cours en photo" : "Sans photo du cours : à partir du programme officiel ci-dessous" + (v.chapitre ? ", sur « " + v.chapitre + " »" : "") + " (dis-le dans « doutes »)"}, prépare une fiche de révision par chapitre, une page A4 chacune.
 - ${v.nbPhotos ? "Uniquement ce qui est dans le cours : n'ajoute rien." : "Uniquement des notions du programme de la classe, exactes, au niveau de l'élève."}

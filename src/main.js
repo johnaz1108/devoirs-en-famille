@@ -4,7 +4,7 @@ import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
 import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx, matieresDe, matieresClasse, normMatiere, emojiMatiere, estKodech } from "./tools.js";
 import { programmeDe, notionsDe, texteProgramme } from "./programme.js";
 import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
-import { afficherPages, pdf, coursEnPages, ajuster } from "./pages.js";
+import { afficherPages, pdf, coursEnPages, ajuster, orgaHTML, tenirSurUnePage } from "./pages.js";
 import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
 
 /* ---------- État ---------- */
@@ -17,7 +17,7 @@ let tache = null; // AbortController de la génération en cours
 let preOutil = null; // pré-remplissage d'un outil (matière, chapitre…)
 
 const kid = () => enfants().find(k => k.id === cur) || enfants()[0];
-const col = k => COULEURS[k.couleur] || k.couleur || "#ffd23f";
+const col = k => COULEURS[k.couleur] || k.couleur || "#eea704";
 const acts = id => store.keys("act:").map(k => store.get(k)).filter(a => a && (!id || a.enfant === id || a.enfant === "famille")).sort((a, b) => b.date.localeCompare(a.date));
 const sauverAct = a => store.set("act:" + a.id, a);
 const MATIERE_OUTILS = ["test", "eval", "controle", "fiche", "cours", "prof", "film"];
@@ -219,7 +219,7 @@ function vueParent(v) {
   v.innerHTML = `<div class="layout">
     <aside class="profil">
       <h2>${esc(k.nom)}</h2><p class="note">${esc(k.classe)} · ${esc(k.age)} ans</p>
-      <dl><dt>Ce qu'il ou elle adore</dt><dd>${esc(k.passions) || "<em>à compléter</em>"}</dd><dt>Ce qui pose problème</dt><dd>${esc(k.difficultes) || "<em>à compléter</em>"}</dd></dl>
+      <dl><dt>Ce qu'${k.genre === "fille" ? "elle" : k.genre === "garçon" ? "il" : "il ou elle"} adore</dt><dd>${esc(k.passions) || "<em>à compléter</em>"}</dd><dt>Ce qui pose problème</dt><dd>${esc(k.difficultes) || "<em>à compléter</em>"}</dd></dl>
       <div class="actions"><button class="btn alt" data-edit="${esc(k.id)}">Modifier</button><button class="btn alt" data-go="resultats">Résultats</button><button class="btn alt" data-go="reglages">Réglages</button></div>
       ${pret() ? "" : `<p class="alerte">Pour créer des activités, ${serveur() ? "connecte-toi" : "ajoute ta clé API"} dans <a href="#reglages">Réglages</a>.</p>`}
     </aside>
@@ -340,7 +340,8 @@ function refProgramme(sub, k, val) {
 async function construire(sub, r, base) {
   const val = base.val || {};
   const a = { id: uid(), enfant: base.enfant, outil: sub, matiere: base.matiere || val.matiere || "", date: base.date || new Date().toISOString() };
-  if (["orga", "fiche", "cours"].includes(sub)) Object.assign(a, { type: "doc", jeu: sub !== "orga", titre: { orga: "Orga de la semaine", fiche: "Fiches de révision", cours: "Cours illustré" }[sub] + (val.chapitre ? " · " + val.chapitre : val.matiere ? " · " + val.matiere : val.semaine ? " · " + val.semaine : ""), html: r.html, oral: r.oral, doutes: r.doutes, evaluations: r.evaluations });
+  if (sub === "orga") Object.assign(a, { type: "doc", jeu: false, titre: "Orga de la semaine" + (r.titreSemaine ? " · " + r.titreSemaine.replace(/^semaine\s*/i, "") : val.semaine ? " · " + val.semaine : ""), orga: r, doutes: r.doutes, evaluations: r.evaluations, coches: {} });
+  else if (["orga", "fiche", "cours"].includes(sub)) Object.assign(a, { type: "doc", jeu: sub !== "orga", titre: { orga: "Orga de la semaine", fiche: "Fiches de révision", cours: "Cours illustré" }[sub] + (val.chapitre ? " · " + val.chapitre : val.matiere ? " · " + val.matiere : val.semaine ? " · " + val.semaine : ""), html: r.html, oral: r.oral, doutes: r.doutes, evaluations: r.evaluations });
   else if (sub === "dictee") Object.assign(a, { titre: r.titre || "Dictée", data: { titre: r.titre, intro: r.intro, cours: [], exercices: [...r.exercices, ...r.phrases.map(p => ({ type: "dictee", consigne: "Écris la phrase que tu entends.", choix: [], bonne: p, accepte: [], explication: "", indice: "Écoute-la autant de fois que tu veux, et pense aux accords." }))] } });
   else if (sub === "controle") Object.assign(a, { titre: `Contrôle · ${val.chapitre || val.matiere || ""}`, data: r, res: [] });
   else if (sub === "vacances") Object.assign(a, { titre: r.titre || "Révisions de vacances", data: r, res: {} });
@@ -407,9 +408,15 @@ function rendreDoc(el, a, parent) {
   el.innerHTML = `<div class="actions"><button class="btn k" data-pdf>Télécharger le PDF</button></div>
     ${a.doutes ? `<div class="status err">À vérifier : ${esc(a.doutes)}</div>` : ""}
     ${a.evaluations?.length ? `<div class="panel evals"><h3>Évaluations repérées</h3>${a.evaluations.map((e, i) => `<div class="ligne-eval"><span class="puce" data-enfant="${esc(e.enfant)}">${esc(nomDe(e.enfant))}</span> ${esc(e.matiere)} · ${esc(e.chapitre)} <span class="note">${esc(e.date)}</span> <button class="btn alt" data-prep="${i}">Préparer l'évaluation interactive</button></div>`).join("")}</div>` : ""}
-    <div class="sheet"></div>
+    ${a.orga ? `<p class="note">Tout tient sur une page A4. Touche une ligne pour la cocher.</p>` : ""}<div class="sheet"></div>
     ${parent && a.oral?.length ? `<div class="panel"><h3>Questions à poser à l'oral</h3><ol>${a.oral.map(q => `<li>${esc(q.q)} <span class="note">(${esc(q.r)})</span></li>`).join("")}</ol></div>` : ""}`;
-  const n = afficherPages(el.querySelector(".sheet"), a.html);
+  const sheet = el.querySelector(".sheet");
+  let n;
+  if (a.orga) {
+    const peindreOrga = () => { afficherPages(sheet, orgaHTML(a.orga, enfants(), a.coches || {})); const pg = sheet.querySelector(".page"); const lg = new Image(); lg.src = import.meta.env.BASE_URL + "logo.png"; lg.className = "logo"; lg.alt = ""; pg.prepend(lg); tenirSurUnePage(pg); n = 0 };
+    peindreOrga();
+    sheet.onclick = e => { const it = e.target.closest("[data-k]"); if (!it) return; a.coches = { ...a.coches, [it.dataset.k]: !a.coches?.[it.dataset.k] }; sauverAct(a); peindreOrga() };
+  } else n = afficherPages(sheet, a.html);
   if (n && parent) el.querySelector(".actions").insertAdjacentHTML("beforeend", `<p class="note">${n} page(s) trop longue(s), encadrée(s) en rouge.</p>`);
   const b = el.querySelector("[data-pdf]");
   b.onclick = async () => { b.disabled = true; try { await pdf(el.querySelector(".sheet"), nomFichier(a, a.outil), b) } catch (e) { alert("PDF non créé : " + e.message) } b.disabled = false; b.textContent = "Télécharger le PDF" };
@@ -595,17 +602,17 @@ $("#dlg").addEventListener("close", () => {
 /* ---------- Icônes ---------- */
 function icone(id) {
   const I = {
-    orga: '<rect x="6" y="10" width="44" height="40" rx="8" fill="#ffd23f"/><rect x="6" y="10" width="44" height="12" rx="6" fill="#1d1b2e"/><rect x="13" y="28" width="8" height="7" rx="2" fill="#1d1b2e"/><rect x="24" y="28" width="8" height="7" rx="2" fill="#f7a1c4"/><rect x="35" y="28" width="8" height="7" rx="2" fill="#c3a6e0"/><rect x="13" y="38" width="8" height="7" rx="2" fill="#8fd0f5"/>',
-    fiche: '<rect x="10" y="6" width="36" height="44" rx="6" fill="#8fe0b8"/><rect x="16" y="14" width="24" height="8" rx="3" fill="#1d1b2e"/><rect x="16" y="27" width="24" height="3" rx="1.5" fill="#1d1b2e"/><rect x="16" y="34" width="18" height="3" rx="1.5" fill="#1d1b2e"/>',
-    cours: '<rect x="8" y="8" width="40" height="30" rx="6" fill="#8fd0f5"/><path d="M24 16v14l12-7z" fill="#1d1b2e"/><rect x="8" y="42" width="40" height="6" rx="3" fill="#e8e3d3"/><rect x="8" y="42" width="26" height="6" rx="3" fill="#1d1b2e"/>',
-    prof: '<path d="M8 12h40a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H24l-10 9v-9H8a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="#c3a6e0"/><circle cx="18" cy="26" r="3" fill="#1d1b2e"/><circle cx="28" cy="26" r="3" fill="#1d1b2e"/><circle cx="38" cy="26" r="3" fill="#1d1b2e"/>',
-    film: '<rect x="6" y="14" width="34" height="28" rx="6" fill="#ffc09a"/><path d="M40 24l12-7v22l-12-7z" fill="#1d1b2e"/><circle cx="18" cy="28" r="6" fill="#1d1b2e"/>',
-    heros: '<path d="M28 6l6 13 14 2-10 10 2 14-12-7-12 7 2-14L8 21l14-2z" fill="#f7a1c4" stroke="#1d1b2e" stroke-width="2.5" stroke-linejoin="round"/>',
-    eval: '<rect x="8" y="6" width="40" height="44" rx="7" fill="#ffe066"/><path d="M16 20l4 4 8-8M16 36l4 4 8-8" stroke="#1d1b2e" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="32" y="18" width="10" height="4" rx="2" fill="#1d1b2e"/><rect x="32" y="34" width="10" height="4" rx="2" fill="#1d1b2e"/>',
-    test: '<rect x="4" y="10" width="28" height="38" rx="6" fill="#8fe0b8"/><rect x="24" y="6" width="28" height="38" rx="6" fill="#ffe066" stroke="#1d1b2e" stroke-width="2"/><path d="M31 24l4 4 8-8" stroke="#1d1b2e" stroke-width="4" fill="none" stroke-linecap="round"/>',
-    controle: '<circle cx="28" cy="28" r="22" fill="#1d1b2e"/><path d="M28 10a18 18 0 1 0 0 36" fill="#ffd23f"/><circle cx="20" cy="22" r="3" fill="#fff"/><circle cx="32" cy="16" r="2" fill="#fff"/><circle cx="38" cy="30" r="2.5" fill="#fff"/>',
-    dictee: '<rect x="10" y="12" width="36" height="36" rx="7" fill="#c3a6e0"/><path d="M18 26q5-6 10 0t10 0M18 36q5-6 10 0t10 0" stroke="#1d1b2e" stroke-width="3" fill="none"/><circle cx="44" cy="12" r="8" fill="#ffd23f" stroke="#1d1b2e" stroke-width="2"/>',
-    vacances: '<circle cx="40" cy="16" r="9" fill="#ffd23f"/><path d="M4 46q12-10 24 0t24 0v6H4z" fill="#8fd0f5"/><path d="M18 46V22" stroke="#1d1b2e" stroke-width="3"/><path d="M18 22q-10 0-12 8M18 22q10 0 12 8M18 22q-2-8-10-10M18 22q2-8 10-10" stroke="#1f9d6b" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    orga: '<rect x="6" y="10" width="44" height="40" rx="8" fill="#eea704"/><rect x="6" y="10" width="44" height="12" rx="6" fill="#043f4d"/><rect x="13" y="28" width="8" height="7" rx="2" fill="#043f4d"/><rect x="24" y="28" width="8" height="7" rx="2" fill="#f7a1c4"/><rect x="35" y="28" width="8" height="7" rx="2" fill="#c3a6e0"/><rect x="13" y="38" width="8" height="7" rx="2" fill="#8fd0f5"/>',
+    fiche: '<rect x="10" y="6" width="36" height="44" rx="6" fill="#8fe0b8"/><rect x="16" y="14" width="24" height="8" rx="3" fill="#043f4d"/><rect x="16" y="27" width="24" height="3" rx="1.5" fill="#043f4d"/><rect x="16" y="34" width="18" height="3" rx="1.5" fill="#043f4d"/>',
+    cours: '<rect x="8" y="8" width="40" height="30" rx="6" fill="#8fd0f5"/><path d="M24 16v14l12-7z" fill="#043f4d"/><rect x="8" y="42" width="40" height="6" rx="3" fill="#e8e3d3"/><rect x="8" y="42" width="26" height="6" rx="3" fill="#043f4d"/>',
+    prof: '<path d="M8 12h40a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H24l-10 9v-9H8a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="#c3a6e0"/><circle cx="18" cy="26" r="3" fill="#043f4d"/><circle cx="28" cy="26" r="3" fill="#043f4d"/><circle cx="38" cy="26" r="3" fill="#043f4d"/>',
+    film: '<rect x="6" y="14" width="34" height="28" rx="6" fill="#ffc09a"/><path d="M40 24l12-7v22l-12-7z" fill="#043f4d"/><circle cx="18" cy="28" r="6" fill="#043f4d"/>',
+    heros: '<path d="M28 6l6 13 14 2-10 10 2 14-12-7-12 7 2-14L8 21l14-2z" fill="#f7a1c4" stroke="#043f4d" stroke-width="2.5" stroke-linejoin="round"/>',
+    eval: '<rect x="8" y="6" width="40" height="44" rx="7" fill="#ffe066"/><path d="M16 20l4 4 8-8M16 36l4 4 8-8" stroke="#043f4d" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="32" y="18" width="10" height="4" rx="2" fill="#043f4d"/><rect x="32" y="34" width="10" height="4" rx="2" fill="#043f4d"/>',
+    test: '<rect x="4" y="10" width="28" height="38" rx="6" fill="#8fe0b8"/><rect x="24" y="6" width="28" height="38" rx="6" fill="#ffe066" stroke="#043f4d" stroke-width="2"/><path d="M31 24l4 4 8-8" stroke="#043f4d" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    controle: '<circle cx="28" cy="28" r="22" fill="#043f4d"/><path d="M28 10a18 18 0 1 0 0 36" fill="#eea704"/><circle cx="20" cy="22" r="3" fill="#fff"/><circle cx="32" cy="16" r="2" fill="#fff"/><circle cx="38" cy="30" r="2.5" fill="#fff"/>',
+    dictee: '<rect x="10" y="12" width="36" height="36" rx="7" fill="#c3a6e0"/><path d="M18 26q5-6 10 0t10 0M18 36q5-6 10 0t10 0" stroke="#043f4d" stroke-width="3" fill="none"/><circle cx="44" cy="12" r="8" fill="#eea704" stroke="#043f4d" stroke-width="2"/>',
+    vacances: '<circle cx="40" cy="16" r="9" fill="#eea704"/><path d="M4 46q12-10 24 0t24 0v6H4z" fill="#8fd0f5"/><path d="M18 46V22" stroke="#043f4d" stroke-width="3"/><path d="M18 22q-10 0-12 8M18 22q10 0 12 8M18 22q-2-8-10-10M18 22q2-8 10-10" stroke="#1f9d6b" stroke-width="4" fill="none" stroke-linecap="round"/>',
   };
   return `<svg class="ico" viewBox="0 0 56 56" aria-hidden="true">${I[id] || I.eval}</svg>`;
 }

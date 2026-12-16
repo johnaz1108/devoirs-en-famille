@@ -59,3 +59,27 @@ export function coursEnPages(act, couleur = "c1") {
   for (let i = 0; i < blocs.length; i += 2) pages.push(`<section class="page ${couleur}">${i ? "" : `<h1>${esc(act.titre)}</h1>`}${blocs.slice(i, i + 2).join("")}</section>`);
   return pages.join("") || `<section class="page ${couleur}"><h1>${esc(act.titre)}</h1><p>Pas de partie cours.</p></section>`;
 }
+
+/** L'orga de la semaine sur UNE page A4 : évaluations en haut, puis chaque soir (devoirs à gauche, révisions à droite). */
+export function orgaHTML(o, enfants, coches = {}) {
+  const K = id => enfants.find(e => e.id === id);
+  const tag = id => { const k = K(id); return k ? `<span class="cl" data-enfant="${esc(id)}">${esc(k.classe)} · ${esc(k.nom)}</span>` : "" };
+  const evs = [...(o.evaluations || [])].sort((a, b) => (a.date || "9").localeCompare(b.date || "9"));
+  const jours = [...new Set(evs.map(e => e.jour || e.date || "?"))];
+  const ligne = (x, cle) => `<div class="it" data-enfant="${esc(x.enfant)}" data-k="${cle}"><span class="box">${coches[cle] ? "☑" : "☐"}</span>${tag(x.enfant)} <b>${esc(x.matiere)}</b> : ${esc(x.texte)}</div>`;
+  return `<section class="page orga">
+    <h1>Organisation des devoirs</h1>
+    <p class="sous">${esc(o.titreSemaine || "")} · à cocher au fur et à mesure</p>
+    <p class="legende">${enfants.map(e => `<span class="cl" data-enfant="${esc(e.id)}">${esc(e.classe)} · ${esc(e.nom)}</span>`).join(" ")}</p>
+    ${evs.length ? `<div class="evals"><h2>Les évaluations de la semaine</h2><div class="cols">${jours.map(j => `<div class="col"><b>${esc(j)}</b>${evs.filter(e => (e.jour || e.date || "?") === j).map(e => `<div class="ev" data-enfant="${esc(e.enfant)}"><strong>${esc(K(e.enfant)?.classe || "")} ${esc(e.type)}</strong> ${esc(e.matiere)}${e.chapitre ? " : " + esc(e.chapitre) : ""}</div>`).join("")}</div>`).join("")}</div></div>` : ""}
+    ${(o.soirs || []).map((s, i) => `<div class="osoir"><div class="bar"><b>${esc(s.jour)}</b>${s.note ? `<span>${esc(s.note)}</span>` : ""}</div><div class="deux">
+      <div><h3>Devoirs pour demain</h3>${(s.devoirs || []).map((x, j) => ligne(x, `s${i}d${j}`)).join("") || '<p class="rien">Rien</p>'}</div>
+      <div><h3>Révisions pour les évaluations à venir</h3>${(s.revisions || []).map((x, j) => ligne(x, `s${i}r${j}`)).join("") || '<p class="rien">Rien</p>'}</div></div></div>`).join("")}
+    ${o.questions?.length ? `<div class="questions"><h3>J'ai besoin de toi</h3>${o.questions.map(q => `<p>${q.enfant ? tag(q.enfant) + " " : ""}${esc(q.texte)}</p>`).join("")}</div>` : ""}
+  </section>`;
+}
+/** Réduit la taille du texte jusqu'à ce que la page tienne sur une feuille A4. */
+export function tenirSurUnePage(page) {
+  for (let fs = 14; fs >= 7; fs -= 0.5) { page.style.setProperty("--fs", fs + "px"); if (page.scrollHeight <= 1123) return fs }
+  return 7;
+}
