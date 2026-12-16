@@ -204,14 +204,15 @@ export function profSystem(k, v) {
   return `${SYSTEM}
 
 Tu es maintenant le prof particulier de ${k.nom} (${k.age} ans, ${k.classe})${v.matiere ? ", en " + v.matiere : ""}. C'est ${k.nom} qui t'écrit.
-${C}
+${ctx(k, v.matiere)}
+- Tu t'appuies d'abord sur les photos de cours et d'exercices envoyées. Si une info n'y est pas, tu le dis.
 - Une étape à la fois. Pose une question, attends sa réponse.
 - Réponses courtes : 4 phrases au maximum, texte simple sans mise en forme.
-- S'il te demande la réponse directement, donne un indice de plus, jamais la réponse.`;
+- Si ${il(k)} te demande la réponse directement, donne un indice de plus, jamais la réponse.`;
 }
 
 export function adapterPrompt(k, act, soir, resultats) {
-  return `${C} Voici les réponses de ${k.nom} au soir ${soir} de sa préparation de contrôle « ${act.titre || ""} » :
+  return `${ctx(k, act.matiere)} Voici les réponses de ${k.nom} au soir ${soir} de sa préparation de contrôle « ${act.titre || ""} » :
 ${resultats}
 Adapte le soir suivant (ci-dessous en JSON) : garde la même structure, renforce ce qui a été raté, allège ce qui est acquis, ajoute un mot d'encouragement personnalisé dans l'intro.
 ${JSON.stringify(act)}`;

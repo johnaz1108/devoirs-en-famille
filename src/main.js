@@ -512,6 +512,7 @@ function peindreChat() {
 }
 async function dire(t) {
   const k = kid();
+  if (!pret()) { chat.msgs.push({ role: "user", content: t }, { role: "assistant", content: "Je ne suis pas encore branché : un parent doit d'abord se connecter dans Réglages (⚙️ Espace parent › Réglages)." }); return peindreChat() }
   chat.msgs.push({ role: "user", content: t });
   const r = { role: "assistant", content: "…" }; chat.msgs.push(r); peindreChat();
   // Les photos accompagnent le premier message de la conversation
