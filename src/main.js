@@ -1,6 +1,6 @@
 import "./style.css";
 import * as store from "./store.js";
-import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
+import { ask, photo, fichier, bloc, pret, serveur, cleLocale, suivreLot } from "./ai.js";
 import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx, matieresDe, matieresClasse, normMatiere, emojiMatiere, estKodech } from "./tools.js";
 import { programmeDe, notionsDe, texteProgramme } from "./programme.js";
 import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
@@ -161,7 +161,7 @@ function vueElements(v) {
   v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Espace parent</button><h2>Mes éléments</h2>
     <p class="note">Donne ce que tu as sous la main pour ${esc(k.nom)} (${esc(k.classe)}). L'appli te propose ensuite quoi générer, avec les prompts que tu m'as confiés et le programme officiel.</p>
     <form id="fel">
-      ${blocPhotos("Photos : cours, exercices, captures École Directe ou agenda", "facultatif")}
+      ${blocPhotos("Photos ou documents : cours, exercices, PDF, Word, captures École Directe ou agenda", "facultatif")}
       <div class="row"><label>Ces photos sont<select name="type"><option value="">— rien ou pas de photo —</option><option value="cours">le cours</option><option value="exos">des exercices</option><option value="cours+exos">le cours et des exercices</option><option value="agenda">École Directe / l'agenda (toute la famille)</option><option value="mots">la liste de mots de la semaine</option></select></label>
       <label>Matière<input name="matiere" list="lmat2" value="${esc(elems.matiere || "")}" autocomplete="off"><datalist id="lmat2">${matieresDe(k).map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>
       ${champ("chapitre", "Chapitre", elems.chapitre, "ex. Les fractions")}</div>
@@ -233,7 +233,8 @@ const nomDe = id => id === "famille" ? "Famille" : enfants().find(e => e.id === 
 
 /* ---------- Outils ---------- */
 function champ(n, l, val = "", ph = "", extra = "") { return `<label>${l}<input name="${n}" value="${esc(val)}" placeholder="${esc(ph)}" ${extra}></label>` }
-function blocPhotos(t, statut) { return `<label class="drop" id="drop">📷 ${t}${statut === "obligatoire" ? "" : ` <span class="note">(${statut})</span>`}<br><span class="note">Appuie pour prendre une photo ou choisir des images</span><input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>` }
+const ACCEPT = "image/*,application/pdf,.pdf,.docx,.txt,.md,text/plain";
+function blocPhotos(t, statut) { return `<label class="drop" id="drop">📎 ${t}${statut === "obligatoire" ? "" : ` <span class="note">(${statut})</span>`}<br><span class="note">Photos, PDF, Word ou texte : appuie pour choisir, ou glisse les fichiers ici</span><input type="file" id="files" accept="${ACCEPT}" multiple hidden></label><div class="thumbs" id="thumbs"></div>` }
 
 function vueOutil(v, id) {
   const o = OUTILS.find(x => x.id === id); if (!o) return aller("parent");
@@ -244,16 +245,16 @@ function vueOutil(v, id) {
   const chap = (ph = "") => { const n = notionsDe(programmeDe(k.classe, pre.matiere)); return `<label>Chapitre ou notion<input name="chapitre" list="lchap" value="${esc(pre.chapitre || "")}" placeholder="${esc(ph)}" autocomplete="off"><datalist id="lchap">${n.map(x => `<option value="${esc(x)}">`).join("")}</datalist></label>` };
   const mat = (ph = "") => `<label>Matière<input name="matiere" list="lmat" value="${esc(pre.matiere || "")}" placeholder="${esc(ph)}" required autocomplete="off"><datalist id="lmat">${matieresDe(k).map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>`;
   const F = {
-    orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe et photos de l'agenda", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", pre.semaine, "ex. lundi 4 janvier")}</div>`,
-    fiche: () => `<div class="row">${mat("ex. Histoire")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
-    cours: () => `<div class="row">${mat("ex. Technologie")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
-    test: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
-    eval: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
-    controle: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Symétrie centrale")}${champ("materiel", "Matériel", pre.materiel, "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
-    dictee: () => `${blocPhotos("Photo de la dictée (liste de mots, leçons, dates)", "conseillé")}<p class="note">Tout est en général sur la photo : tu peux laisser le reste vide.</p><label>Mots de la semaine <span class="note">(facultatif si la photo les montre)</span><textarea name="mots" placeholder="séparés par des virgules">${esc(pre.mots || "")}</textarea></label><div class="row">${champ("notion", "Notion du moment (facultatif)", pre.notion || pre.chapitre, "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div><label>À ajouter en plus <span class="note">(facultatif)</span><textarea name="ajout" placeholder="ex. insiste sur les accents ; ajoute le mot « trésor » ; thème foot ; une phrase plus courte"></textarea></label>`,
+    orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe, photos de l'agenda ou PDF", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", pre.semaine, "ex. lundi 4 janvier")}</div>`,
+    fiche: () => `<div class="row">${mat("ex. Histoire")}</div>${blocPhotos("Le cours : photos, PDF ou Word", "obligatoire")}`,
+    cours: () => `<div class="row">${mat("ex. Technologie")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Le cours : photos, PDF ou Word", "obligatoire")}`,
+    test: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Le cours et les exercices : photos, PDF ou Word", "obligatoire")}`,
+    eval: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Le cours et les exercices : photos, PDF ou Word", "conseillé")}`,
+    controle: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Symétrie centrale")}${champ("materiel", "Matériel", pre.materiel, "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Le cours : photos, PDF ou Word", "conseillé")}`,
+    dictee: () => `${blocPhotos("La dictée : photo, PDF ou Word (liste de mots, leçons, dates)", "conseillé")}<p class="note">Tout est en général sur la photo : tu peux laisser le reste vide.</p><label>Mots de la semaine <span class="note">(facultatif si la photo les montre)</span><textarea name="mots" placeholder="séparés par des virgules">${esc(pre.mots || "")}</textarea></label><div class="row">${champ("notion", "Notion du moment (facultatif)", pre.notion || pre.chapitre, "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div><label>À ajouter en plus <span class="note">(facultatif)</span><textarea name="ajout" placeholder="ex. insiste sur les accents ; ajoute le mot « trésor » ; thème foot ; une phrase plus courte"></textarea></label>`,
     prof: () => `<div class="row">${mat("ex. Houmach")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
     vacances: () => `<div class="row">${champ("univers", "Ses passions", k.passions, "le foot, la magie, les jeux vidéo")}</div>`,
-    film: () => `<div class="row">${mat("ex. Histoire")}${chap("ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
+    film: () => `<div class="row">${mat("ex. Histoire")}${chap("ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Le cours : photos, PDF ou Word", "obligatoire")}`,
     heros: () => { const p = (k.passions || "").split(/,|\set\s/).map(s => s.trim()); return `<div class="row">${champ("p1", "Passion 1", p[0] || "")}${champ("p2", "Passion 2", p[1] || "")}${champ("detail", "Un détail à garder", "", "coiffure, lunettes, doudou")}</div>` },
   };
   const pour = o.fam ? "toute la famille" : `${esc(k.nom)} (${esc(k.classe)})`;
@@ -278,12 +279,14 @@ function vueOutil(v, id) {
 const niveau = () => { const n = preOutil?.niveau || "moyen"; return `<label>Difficulté<select name="niveau">${["facile", "moyen", "difficile"].map(x => `<option ${x === n ? "selected" : ""}>${x}</option>`).join("")}</select></label>` };
 
 async function ajouterPhotos(list) {
-  for (const f of list) if (f.type.startsWith("image/")) { try { photos.push(await photo(f)) } catch {} }
+  const erreurs = [];
+  for (const f of list) { try { photos.push(await fichier(f)) } catch (e) { erreurs.push(e.message || `« ${f.name} » n'a pas pu être lu.`) } }
   peindrePhotos();
+  if (erreurs.length) alert(erreurs.join("\n"));
 }
 function peindrePhotos() {
   const t = $("#thumbs"); if (!t) return;
-  t.innerHTML = photos.map((p, i) => `<div><img src="${p.url}" alt="Photo ${i + 1}"><button type="button" data-rm="${i}" aria-label="Retirer la photo">✕</button></div>`).join("");
+  t.innerHTML = photos.map((p, i) => `<div>${p.url ? `<img src="${p.url}" alt="Photo ${i + 1}">` : `<span class="doc-vignette" title="${esc(p.nom)}">${p.icone || "📄"}<small>${esc(p.nom)}</small></span>`}<button type="button" data-rm="${i}" aria-label="Retirer la photo">✕</button></div>`).join("");
 }
 
 const statut = (t, err) => { const o = $("#out"); if (!o) return; let s = o.querySelector(".status"); if (!s) { s = document.createElement("div"); o.prepend(s) } s.className = "status" + (err ? " err" : ""); s.textContent = t };
@@ -298,7 +301,7 @@ async function lancer(o, val) {
   if (id === "dictee") { val.matiere = normMatiere("Français", matieresDe(k)); if (!photos.length && !(val.mots || "").trim()) return statut("Ajoute la photo de la dictée ou écris les mots de la semaine.", true) }
   if (id === "heros") return montrerTexte($("#out"), [["Le texte", herosTexte(k, val)]], etapesHeros(k));
   if (id === "prof") { chat = { matiere: val.matiere, photos: [...photos] }; return aller("prof") }
-  if (o.photos === "obligatoire" && !photos.length) return statut("Ajoute au moins une photo.", true);
+  if (o.photos === "obligatoire" && !photos.length) return statut("Ajoute au moins une photo ou un document.", true);
   if (!pret()) return statut(serveur() ? "Connecte-toi d'abord dans Réglages." : "Ajoute ta clé API dans Réglages.", true);
   const go = $("#go"); go.disabled = true; $("#out").innerHTML = "";
   statut("Claude lit les photos et prépare tout… compte 1 à 4 minutes ☕ Tu peux laisser cet écran ouvert.");
@@ -491,7 +494,7 @@ function vueProf(v) {
   v.innerHTML = `<div class="panel"><button class="back" data-go="${parentOuvert ? "parent" : "enfant"}">← Retour</button>${icone("prof")}<h2>Le prof de ${esc(k.nom)}${chat.matiere ? " · " + esc(chat.matiere) : ""}</h2>
     ${pret() ? "" : `<p class="alerte">Le prof n'est pas encore branché : un parent doit ${serveur() ? "se connecter" : "ajouter la clé API"} dans Réglages.</p>`}
     <div class="chat" id="chat"></div>
-    <label class="drop petit" id="drop">📷 Ajouter une photo de l'exercice<input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>
+    <label class="drop petit" id="drop">📎 Ajouter une photo ou un document<input type="file" id="files" accept="${ACCEPT}" multiple hidden></label><div class="thumbs" id="thumbs"></div>
     <form class="chatbar" id="cform"><input id="cin" placeholder="Écris ta question ici…" autocomplete="off" aria-label="Ta question"><button class="btn k">Envoyer</button></form></div>`;
   photos = chat.photos; peindrePhotos();
   $("#files").onchange = async () => { await ajouterPhotos($("#files").files); chat.photos = photos };
@@ -519,7 +522,7 @@ async function dire(t) {
   const r = { role: "assistant", content: "…" }; chat.msgs.push(r); peindreChat();
   // Les photos accompagnent le premier message de la conversation
   const hist = chat.msgs.slice(1, -1).map(m => ({ role: m.role, content: m.content }));
-  if (chat.photos.length) hist[0] = { role: "user", content: [...chat.photos.map(p => ({ type: "image", source: { type: "base64", media_type: p.media_type, data: p.data } })), { type: "text", text: hist[0].content }] };
+  if (chat.photos.length) hist[0] = { role: "user", content: [...chat.photos.map(bloc), { type: "text", text: hist[0].content }] };
   try { r.content = await ask({ system: profSystem(k, chat) + (chat.matiere ? "\n\nRéférence :\n" + texteProgramme(k, chat.matiere, k.progEcole?.[chat.matiere]) : ""), messages: hist, effort: "low", onText: x => { r.content = x; peindreChat() } }) }
   catch (e) { r.content = "Je n'ai pas pu répondre : " + e.message }
   peindreChat();

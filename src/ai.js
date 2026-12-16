@@ -24,7 +24,7 @@ export function params(b) {
 
 /** Demande à Claude. content = texte ou blocs ; images = [{data, media_type}] (base64). */
 export async function ask({ system, text, images = [], messages, schema, effort, onText, signal, long }) {
-  const content = [...images.map(i => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text }];
+  const content = [...images.map(bloc), { type: "text", text }];
   const b = { system, messages: messages || [{ role: "user", content }], schema, effort };
   // Gros document sur serveur : traitement en arrière-plan, sans limite de durée
   if (serveur() && long) { const r = await appel({ ...b, lot: true }); return { lot: (await r.json()).id } }
@@ -105,6 +105,32 @@ async function viaServeur(b, onText, signal) {
     }
   }
   throw Object.assign(new Error("Réponse coupée."), { coupe: true });
+}
+
+/** Pièce jointe (photo, PDF, texte) -> bloc de message Claude. */
+export function bloc(i) {
+  if (i.media_type === "application/pdf") return { type: "document", source: { type: "base64", media_type: "application/pdf", data: i.data }, title: i.nom };
+  if (i.texte != null) return { type: "document", source: { type: "text", media_type: "text/plain", data: i.texte }, title: i.nom };
+  return { type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } };
+}
+
+const MAX_PDF = 20 * 1024 * 1024;
+/** N'importe quel document -> pièce jointe : photo, PDF, Word (.docx) ou texte. */
+export async function fichier(f) {
+  const n = f.name || "document", ext = n.split(".").pop().toLowerCase();
+  if (f.type.startsWith("image/")) return photo(f);
+  if (f.type === "application/pdf" || ext === "pdf") {
+    if (f.size > MAX_PDF) throw new Error(`« ${n} » est trop lourd (20 Mo maximum).`);
+    const b = new Uint8Array(await f.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return { nom: n, data: btoa(s), media_type: "application/pdf", icone: "📄" };
+  }
+  if (ext === "docx") {
+    const { default: mammoth } = await import("mammoth/mammoth.browser.js");
+    const { value } = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
+    return { nom: n, texte: value, icone: "📝" };
+  }
+  if (f.type.startsWith("text/") || ["txt", "md", "csv", "rtf", "html", "htm"].includes(ext)) return { nom: n, texte: await f.text(), icone: "📝" };
+  throw new Error(`« ${n} » : format non pris en charge. Envoie une photo, un PDF, un Word (.docx) ou un texte. Pour un ancien .doc ou un .odt, enregistre-le en PDF.`);
 }
 
 /** Photo -> JPEG base64 réduit (1600 px max). */
