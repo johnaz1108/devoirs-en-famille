@@ -102,7 +102,15 @@ export const SCHEMAS = {
   film: O({ texte1: S("Texte 1 rempli"), texte2: S("Texte 2 rempli"), doutes: S("mots illisibles ou infos manquantes, vide sinon") }),
   eval: ACTIVITE,
   controle: O({ mot: S("Un mot qui rassure, 2 phrases"), materiel: A({ type: "string" }), soirs: A(ACTIVITE, "Exactement 3 soirs") }),
-  dictee: O({ titre: S("Titre"), intro: S("Mot d'accueil"), exercices: A(ITEM, "Exercices d'entraînement sur les mots et la notion (pas de type dictee ici)"), phrases: A({ type: "string" }, "Les phrases de la dictée finale") }),
+  dictee: O({ titre: S("Titre"), intro: S("Mot d'accueil"), exercices: A(ITEM, "Exercices d'entraînement sur les mots et la notion (pas de type dictee ici)"), phrases: A({ type: "string" }, "Les phrases de la dictée finale"),
+    papier: O({
+      mots: A(O({ categorie: S("Noms, Verbes, Adjectifs, Invariables… comme sur la liste"), liste: S("les mots séparés par « · », avec l'article pour les noms") }), "La liste de mots, rangée par catégorie"),
+      retenir: S("Une ligne « À retenir » : les pièges d'orthographe des mots (doubles lettres, accents, pluriels en -x…)"),
+      sections: A(O({ titre: S("Titre de l'exercice, ex. « Participe passé en -é ou infinitif en -er ? »"), astuce: S("La règle ou l'astuce en une phrase, ex. « remplace par vendre / vendu »"), items: A(O({ texte: S("La phrase à compléter ; mets ___ à l'endroit à écrire (ex. « Hermès a vol___ les vaches. » ou « Nous (courir) ___ derrière lui. »)"), reponse: S("La réponse attendue, courte") }), "6 à 8 items") }), "3 exercices papier : un sur la notion d'orthographe, un sur la notion de conjugaison ou de grammaire, un « Attention aux pièges » sur les mots de la liste"),
+      groupes: A({ type: "string" }, "La dictée découpée en groupes de souffle à dicter, dans l'ordre (3 à 6 mots chacun, ponctuation comprise)"),
+      surveiller: S("Les points à surveiller pendant la dictée, pour le parent (formes verbales, accords, mots pièges)"),
+    }),
+  }),
   vacances: O({ titre: S("Nom du parcours, dans l'univers de l'enfant"), joueurIntro: S("Phrase d'accueil du joueur"), jours: A(O({ titre: S("Nom du niveau"), matieres: S("ex. Maths + Français"), intro: S("Une phrase de mise en scène"), exercices: A(ITEM, "6 à 8 exercices, 10 minutes maximum") }), "Exactement 10 jours") }),
   adapter: ACTIVITE,
 };
@@ -193,7 +201,8 @@ Ce qui se dessine ou se construit est de type « papier ». Pars des photos du c
 Mots de la semaine : ${v.mots}.
 Notion à travailler : ${v.notion || "celle des mots de la semaine"}.
 - « exercices » : 8 à 10 exercices d'entraînement variés (qcm, saisie, vraifaux) sur l'orthographe de ces mots et sur la notion. Pas de type dictee.
-- « phrases » : une dictée de ${v.nb || 2} phrases qui utilisent l'ensemble des mots de la semaine et la notion, au niveau de ${k.classe}${k.passions ? ", dans l'univers de ses passions" : ""}.`;
+- « phrases » : une dictée de ${v.nb || 2} phrases qui utilisent l'ensemble des mots de la semaine et la notion, au niveau de ${k.classe}${k.passions ? ", dans l'univers de ses passions" : ""}.
+- « papier » : la version à imprimer. Les mots rangés par catégorie, une ligne « À retenir », 3 exercices à trous (la notion d'orthographe avec son astuce, la notion de conjugaison ou de grammaire avec sa règle, puis les pièges des mots de la liste), la dictée découpée en groupes à dicter et les points à surveiller pour le parent. Vérifie que chaque réponse est juste.`;
     case "vacances": return `${C} Les vacances approchent. Crée un parcours ludique de 10 jours pour réviser tout le premier trimestre de ${k.classe} selon le programme officiel, 10 minutes maximum par jour.
 Chaque jour mêle français et maths (6 à 8 exercices courts et variés), avec une difficulté qui monte doucement. L'habillage (titre du parcours, noms des niveaux, mise en scène, exemples) colle à ses passions : ${v.univers || k.passions || "jeux, aventure"}.
 Chaque exercice a un indice. Pas de type papier ni dictee.`;

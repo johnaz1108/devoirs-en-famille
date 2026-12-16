@@ -216,3 +216,13 @@ h2{color:var(--ink)}
 .dictee-papier .note-p{font-size:12px;color:#555;margin:0 0 6px}
 .dictee-papier .corrige li{margin:2px 0}
 .dictee-papier .pied{position:absolute;bottom:14px;left:40px;right:40px;font-size:10px;color:#888;display:flex;justify-content:space-between}
+.dictee-papier .ligne-t{display:flex;justify-content:space-between;align-items:flex-end}
+.dictee-papier .cadre-mots{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;border:2px solid #eea704;border-radius:10px;padding:7px 11px;background:#fffaf3;margin:4px 0}
+.dictee-papier .cadre-mots b{color:#ff5a45}
+.dictee-papier .cadre{border:2px solid #eea704;border-radius:10px;padding:7px 11px;background:#fffaf3;line-height:1.7}
+.dictee-papier .astuce-p{background:#fad9ae;border-radius:10px;padding:6px 11px;margin:4px 0;font-size:12.5px}
+.dictee-papier .ex-c{margin:3px 0;padding-left:22px}.dictee-papier .ex-c li{margin:4px 0;line-height:1.5}
+.dictee-papier .trou-c{display:inline-block;border-bottom:1.5px solid #043f4d;min-width:80px;height:14px}
+.dictee-papier .corr-grille{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+.dictee-papier .corr-grille ol{margin:2px 0;padding-left:22px}
+.dictee-papier.riche .lignes{margin-top:10px}
