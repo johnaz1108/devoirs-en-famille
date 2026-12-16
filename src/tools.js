@@ -198,8 +198,10 @@ Parcours de 3 soirs de 30 minutes :
 « mot » : un mot qui rassure. « materiel » : le matériel à préparer${v.materiel ? " (le parent a cité : " + v.materiel + ")" : ""}.
 Ce qui se dessine ou se construit est de type « papier ». Pars des photos du cours ; s'il ne suffit pas, complète avec le programme de ${k.classe} en vigueur et signale ce que tu ajoutes dans l'intro du soir concerné.`;
     case "dictee": return `${C} Prépare une dictée interactive pour ${k.nom}.
-Mots de la semaine : ${v.mots}.
-Notion à travailler : ${v.notion || "celle des mots de la semaine"}.
+Mots de la semaine : ${(v.mots || "").trim() || "lis-les sur la photo de la liste (tous les mots, sans en oublier ni en inventer)"}.
+Notion à travailler : ${(v.notion || "").trim() || "celle indiquée sur la photo (leçons d'orthographe, de conjugaison ou de grammaire), sinon celle des mots de la semaine"}.${(v.ajout || "").trim() ? `
+À ajouter ou à respecter en plus, demandé par le parent : ${v.ajout.trim()}.` : ""}
+Si la photo et ce que j'ai écrit se complètent, utilise les deux. Si un mot est illisible, ne le devine pas : dis-le dans l'intro.
 - « exercices » : 8 à 10 exercices d'entraînement variés (qcm, saisie, vraifaux) sur l'orthographe de ces mots et sur la notion. Pas de type dictee.
 - « phrases » : une dictée de ${v.nb || 2} phrases qui utilisent l'ensemble des mots de la semaine et la notion, au niveau de ${k.classe}${k.passions ? ", dans l'univers de ses passions" : ""}.
 - « papier » : la version à imprimer. Les mots rangés par catégorie, une ligne « À retenir », 3 exercices à trous (la notion d'orthographe avec son astuce, la notion de conjugaison ou de grammaire avec sa règle, puis les pièges des mots de la liste), la dictée découpée en groupes à dicter et les points à surveiller pour le parent. Vérifie que chaque réponse est juste.`;

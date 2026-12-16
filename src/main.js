@@ -138,7 +138,7 @@ function propositions(k, m) {
   if (diff) out.push({ id: "eval", m, c: diff, niveau: "facile", t: `Retravailler « ${diff} »`, pq: `C'est ce qui lui pose problème en ${m} : une évaluation douce, avec la partie cours et les pièges.` });
   if (duMoment) out.push({ id: "test", m, c: duMoment, t: `Fiche + évaluation : ${duMoment}`, pq: p?.periodes?.[pe] ? `Au programme de la période ${pe}. Ajoute les photos du cours si tu les as.` : "Une notion du programme pas encore travaillée. Ajoute les photos du cours si tu les as." });
   if (libres[1]) out.push({ id: "controle", m, c: libres[1], t: `Contrôle annoncé ? 3 soirs sur « ${libres[1]} »`, pq: "Le parcours des 3 soirs, adapté chaque soir à ses réponses. Change le chapitre si besoin." });
-  if (/fran/i.test(m)) out.push({ id: "dictee", m, t: "La dictée de la semaine", pq: "Colle les mots de la semaine (ou prends la liste en photo) : entraînement + dictée lue à voix haute." });
+  if (/fran/i.test(m)) out.push({ id: "dictee", m, t: "La dictée de la semaine", pq: "Prends la liste de dictée en photo (et ajoute ce que tu veux) : version papier + dictée lue à voix haute." });
   if (!p) out.push({ id: "fiche", m, t: `Fiches de révision en ${m}`, pq: "Prends le cours en photo : une fiche A4 par chapitre, sans rien ajouter, et les questions à lui poser." });
   if (libres[2] && k.passions) out.push({ id: "film", m, c: libres[2], t: `Film NotebookLM : ${libres[2]}`, pq: `Habillé avec ce qu'${k.genre === "fille" ? "elle" : "il"} adore : ${k.passions}.` });
   return out.slice(0, 4);
@@ -250,7 +250,7 @@ function vueOutil(v, id) {
     test: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
     eval: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
     controle: () => `<div class="row">${mat("ex. Maths")}${chap("ex. Symétrie centrale")}${champ("materiel", "Matériel", pre.materiel, "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
-    dictee: () => `<label>Mots de la semaine<textarea name="mots" required placeholder="séparés par des virgules">${esc(pre.mots || "")}</textarea></label><div class="row">${champ("notion", "Notion du moment", pre.notion || pre.chapitre, "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>${blocPhotos("Photo de la liste de mots", "facultatif")}`,
+    dictee: () => `${blocPhotos("Photo de la dictée (liste de mots, leçons, dates)", "conseillé")}<p class="note">Tout est en général sur la photo : tu peux laisser le reste vide.</p><label>Mots de la semaine <span class="note">(facultatif si la photo les montre)</span><textarea name="mots" placeholder="séparés par des virgules">${esc(pre.mots || "")}</textarea></label><div class="row">${champ("notion", "Notion du moment (facultatif)", pre.notion || pre.chapitre, "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div><label>À ajouter en plus <span class="note">(facultatif)</span><textarea name="ajout" placeholder="ex. insiste sur les accents ; ajoute le mot « trésor » ; thème foot ; une phrase plus courte"></textarea></label>`,
     prof: () => `<div class="row">${mat("ex. Houmach")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
     vacances: () => `<div class="row">${champ("univers", "Ses passions", k.passions, "le foot, la magie, les jeux vidéo")}</div>`,
     film: () => `<div class="row">${mat("ex. Histoire")}${chap("ex. La Révolution française")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
@@ -295,7 +295,7 @@ async function lancer(o, val) {
     if (p !== (k.passions || "") || d !== (k.difficultes || "")) { k = { ...k, passions: p, difficultes: d }; await sauverEnfant(k) }
   }
   if (val.matiere) val.matiere = normMatiere(val.matiere, matieresDe(k));
-  if (id === "dictee") val.matiere = normMatiere("Français", matieresDe(k));
+  if (id === "dictee") { val.matiere = normMatiere("Français", matieresDe(k)); if (!photos.length && !(val.mots || "").trim()) return statut("Ajoute la photo de la dictée ou écris les mots de la semaine.", true) }
   if (id === "heros") return montrerTexte($("#out"), [["Le texte", herosTexte(k, val)]], etapesHeros(k));
   if (id === "prof") { chat = { matiere: val.matiere, photos: [...photos] }; return aller("prof") }
   if (o.photos === "obligatoire" && !photos.length) return statut("Ajoute au moins une photo.", true);
