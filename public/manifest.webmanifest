@@ -1,6 +1,6 @@
 {
-  "name": "Devoirs en famille",
-  "short_name": "Devoirs",
+  "name": "Marelle – Les devoirs, case après case",
+  "short_name": "Marelle",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

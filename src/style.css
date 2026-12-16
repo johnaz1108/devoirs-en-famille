@@ -145,3 +145,5 @@ html[data-appareil=telephone] main{padding:14px 12px 80px}
 html[data-appareil=telephone] .tool{min-height:80px;padding:12px}
 html[data-appareil=tablette] .opt,html[data-appareil=tablette] .btn{min-height:56px}
 @media(prefers-reduced-motion:reduce){.progress i{transition:none}}
+.slogan{display:block;font-size:.55em;font-weight:500;opacity:.7}
+@media (max-width:599px){.slogan{display:none}}

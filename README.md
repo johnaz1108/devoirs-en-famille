@@ -1,4 +1,4 @@
-# Devoirs en famille
+# Marelle — Les devoirs, case après case
 
 Application d'aide aux devoirs (téléphone, tablette, ordinateur ; installable en PWA).
 
