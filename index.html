@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffd23f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Devoirs">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Devoirs en famille</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style id="kidstyle"></style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Devoirs en famille</h1><span id="dev"></span><button id="mode" class="btn alt"></button></div>
+  <nav class="kids" id="kids" aria-label="Enfants"></nav>
+</header>
+<main id="view"></main>
+<dialog id="dlg">
+  <form id="pform" method="dialog">
+    <h2 id="ptitle">Profil</h2>
+    <div class="row">
+      <label>Prénom<input name="nom" required></label>
+      <label>Âge<input name="age" type="number" min="3" max="20"></label>
+      <label>Classe<select name="classe"></select></label>
+      <label>C'est<select name="genre"><option value="">—</option><option value="fille">une fille</option><option value="garçon">un garçon</option></select></label>
+    </div>
+    <label>Couleur</label><div class="swatches" id="swatches"></div>
+    <div class="row">
+      <label>Ce qu'il ou elle adore<textarea name="passions" placeholder="le foot, les mangas…"></textarea></label>
+      <label>Ce qui lui pose problème<textarea name="difficultes" placeholder="les accords, la table de 7…"></textarea></label>
+    </div>
+    <div class="actions"><button class="btn k" value="ok">Enregistrer</button><button class="btn alt" value="cancel" formnovalidate>Annuler</button><button class="btn alt danger" id="pdel" value="del" formnovalidate>Supprimer</button></div>
+  </form>
+</dialog>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

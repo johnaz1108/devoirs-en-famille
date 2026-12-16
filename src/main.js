@@ -1,0 +1,468 @@
+import "./style.css";
+import * as store from "./store.js";
+import { ask, photo, pret, serveur, cleLocale, suivreLot } from "./ai.js";
+import { OUTILS, CLASSES, COULEURS, ENFANTS_DEPART, SYSTEM, SCHEMAS, prompt, profSystem, adapterPrompt, herosTexte, ctx } from "./tools.js";
+import { jouer, coursHTML, parler, resumeResultats } from "./player.js";
+import { afficherPages, pdf, coursEnPages, ajuster } from "./pages.js";
+import { esc, $, $$, uid, aujourdhui, joursEntre } from "./util.js";
+
+/* ---------- État ---------- */
+let enfants = () => store.get("enfants") || ENFANTS_DEPART;
+let cur = store.get("cur") || "eden";
+let parentOuvert = false;
+let photos = [];
+let chat = null;
+let tache = null; // AbortController de la génération en cours
+
+const kid = () => enfants().find(k => k.id === cur) || enfants()[0];
+const col = k => COULEURS[k.couleur] || k.couleur || "#ffd23f";
+const acts = id => store.keys("act:").map(k => store.get(k)).filter(a => a && (!id || a.enfant === id || a.enfant === "famille")).sort((a, b) => b.date.localeCompare(a.date));
+const sauverAct = a => store.set("act:" + a.id, a);
+
+/* ---------- Appareil ---------- */
+function appareil() {
+  const w = innerWidth, tactile = matchMedia("(pointer:coarse)").matches;
+  const d = w < 600 ? "telephone" : (tactile || w < 1024) ? "tablette" : "ordinateur";
+  document.documentElement.dataset.appareil = d;
+  $("#dev").textContent = { telephone: "📱 Téléphone", tablette: "📲 Tablette", ordinateur: "💻 Ordinateur" }[d];
+}
+addEventListener("resize", appareil);
+
+/* ---------- Coquille ---------- */
+function peindre() {
+  const k = kid();
+  $("#kidstyle").textContent = enfants().map(e => `[data-enfant="${e.id}"]{--ek:${col(e)}}`).join("") + `:root{--k:${col(k)}}`;
+  $("#kids").innerHTML = enfants().map(e => `<button class="kid" data-kid="${esc(e.id)}" aria-pressed="${e.id === cur}" style="--c:${esc(col(e))}"><span class="av">${esc(e.nom[0] || "?")}</span><span>${esc(e.nom)}<small>${esc(e.classe)}</small></span></button>`).join("");
+  $("#mode").textContent = parentOuvert ? "🔓 Espace parent" : "🔒 Espace parent";
+  $("#mode").setAttribute("aria-pressed", parentOuvert);
+}
+function route() {
+  const h = location.hash.slice(1) || (parentOuvert ? "parent" : "enfant");
+  if (tache && !h.startsWith("outil-")) { tache.abort(); tache = null }
+  if (!h.startsWith("prof")) chat = null;
+  speechSynthesis?.cancel?.();
+  peindre();
+  const v = $("#view");
+  const besoinParent = /^(parent|outil-|reglages|resultats)/.test(h);
+  if (besoinParent && !parentOuvert) return ecranPin(h);
+  if (h === "enfant") return vueEnfant(v);
+  if (h === "parent") return vueParent(v);
+  if (h === "reglages") return vueReglages(v);
+  if (h === "resultats") return vueResultats(v);
+  if (h === "prof") return vueProf(v, {});
+  if (h.startsWith("outil-")) return vueOutil(v, h.slice(6));
+  if (h.startsWith("act-")) return vueAct(v, h.slice(4));
+  location.hash = "enfant";
+}
+const aller = h => { if (location.hash.slice(1) === h) route(); else location.hash = h };
+
+/* ---------- Code parent ---------- */
+function ecranPin(suite) {
+  const pin = store.get("pin");
+  if (!pin) { parentOuvert = true; return route() }
+  $("#view").innerHTML = `<div class="panel etroit"><h2>Espace parent</h2><p>Entre ton code à 4 chiffres.</p>
+    <form id="fpin"><input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="Code"><button class="btn k">Ouvrir</button></form><p class="err" id="perr"></p></div>`;
+  $("#pin").focus();
+  $("#fpin").onsubmit = e => { e.preventDefault(); if ($("#pin").value === pin) { parentOuvert = true; route() } else $("#perr").textContent = "Code incorrect." };
+}
+
+/* ---------- Vue enfant ---------- */
+function vueEnfant(v) {
+  const k = kid(), liste = acts(k.id).filter(a => a.enfant === k.id && a.jeu !== false);
+  const aFaire = liste.filter(a => !termine(a)), faits = liste.filter(termine);
+  const carte = a => `<button class="tool act" data-go="act-${a.id}">${icone(a.outil)}<span><b>${esc(a.titre)}</b><span>${esc(etat(a))}</span></span></button>`;
+  v.innerHTML = `<h2 class="salut">Salut ${esc(k.nom)} !</h2>
+    ${aFaire.length ? `<h3>À faire</h3><div class="tools">${aFaire.map(carte).join("")}</div>` : `<p class="vide">Rien à faire pour l'instant. ${pret() ? "" : ""}</p>`}
+    <h3>Besoin d'aide ?</h3><div class="tools"><button class="tool" data-go="prof">${icone("prof")}<span><b>Mon prof particulier</b><span>Pose ta question, il t'aide à trouver tout seul</span></span></button></div>
+    ${faits.length ? `<h3>Déjà fait</h3><div class="tools">${faits.slice(0, 12).map(carte).join("")}</div>` : ""}`;
+}
+function termine(a) {
+  if (a.type === "doc") return !!a.vu;
+  if (a.outil === "controle") return (a.res || []).filter(Boolean).length >= 3;
+  if (a.outil === "vacances") return Object.keys(a.res || {}).length >= 10;
+  return !!a.res?.total && a.res.details.filter(Boolean).length >= a.res.total;
+}
+function etat(a) {
+  if (a.type === "doc") return a.vu ? "Lu" : "À lire";
+  if (a.outil === "controle") { const n = (a.res || []).filter(Boolean).length; return n >= 3 ? "Terminé" : `Soir ${n + 1} sur 3` }
+  if (a.outil === "vacances") { const n = Object.keys(a.res || {}).length; return n >= 10 ? "Parcours terminé" : `Niveau ${n + 1} sur 10` }
+  return a.res?.total ? `Score ${a.res.score}/${a.res.total}` : "À faire";
+}
+
+/* ---------- Vue parent ---------- */
+function vueParent(v) {
+  const k = kid();
+  v.innerHTML = `<div class="layout">
+    <aside class="profil">
+      <h2>${esc(k.nom)}</h2><p class="note">${esc(k.classe)} · ${esc(k.age)} ans</p>
+      <dl><dt>Ce qu'il ou elle adore</dt><dd>${esc(k.passions) || "<em>à compléter</em>"}</dd><dt>Ce qui pose problème</dt><dd>${esc(k.difficultes) || "<em>à compléter</em>"}</dd></dl>
+      <div class="actions"><button class="btn alt" data-edit="${esc(k.id)}">Modifier</button><button class="btn alt" data-go="resultats">Résultats</button><button class="btn alt" data-go="reglages">Réglages</button></div>
+      ${pret() ? "" : `<p class="alerte">Pour créer des activités, ${serveur() ? "connecte-toi" : "ajoute ta clé API"} dans <a href="#reglages">Réglages</a>.</p>`}
+    </aside>
+    <section><div class="tools">${OUTILS.map(o => `<button class="tool" data-go="outil-${o.id}">${icone(o.id)}<span><b>${o.t}</b><span>${o.fam ? "Toute la famille · " : ""}${o.d}</span></span></button>`).join("")}</div>
+    ${(() => { const j = store.keys("job:").map(x => store.get(x)).filter(Boolean); return j.length ? `<h3>En préparation</h3><div class="liste">${j.map(x => `<div class="ligne"><span class="pastille" data-enfant="${esc(x.enfant || "")}"></span><b>${esc((OUTILS.find(o => o.id === x.sub) || { t: "Adaptation du soir suivant" }).t)}</b><span>${esc(nomDe(x.enfant))} · ${x.erreur ? "⚠️ " + esc(x.erreur) : "⏳ quelques minutes"}</span></div>`).join("")}</div>` : "" })()}
+    <h3>Dernières créations</h3><div class="liste">${acts().slice(0, 10).map(a => `<button class="ligne" data-go="act-${a.id}"><span class="pastille" data-enfant="${esc(a.enfant)}"></span><b>${esc(a.titre)}</b><span>${esc(nomDe(a.enfant))} · ${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div></section></div>`;
+}
+const nomDe = id => id === "famille" ? "Famille" : enfants().find(e => e.id === id)?.nom || id;
+
+/* ---------- Outils ---------- */
+function champ(n, l, val = "", ph = "", extra = "") { return `<label>${l}<input name="${n}" value="${esc(val)}" placeholder="${esc(ph)}" ${extra}></label>` }
+function blocPhotos(t, statut) { return `<label class="drop" id="drop">📷 ${t}${statut === "obligatoire" ? "" : ` <span class="note">(${statut})</span>`}<br><span class="note">Appuie pour prendre une photo ou choisir des images</span><input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>` }
+
+function vueOutil(v, id, pre = {}) {
+  const o = OUTILS.find(x => x.id === id); if (!o) return aller("parent");
+  const k = kid(); photos = [];
+  const F = {
+    orga: () => `<p class="note">Couleurs : ${enfants().map(e => `<span class="puce" data-enfant="${esc(e.id)}">${esc(e.nom)}</span>`).join(" ")}</p>${blocPhotos("Captures École Directe et photos de l'agenda", "obligatoire")}<div class="row">${champ("semaine", "Semaine du", "", "ex. lundi 4 janvier")}</div>`,
+    fiche: () => `<div class="row">${champ("matiere", "Matière", "", "ex. Histoire")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
+    cours: () => `<div class="row">${champ("matiere", "Matière", "", "ex. SVT")}${champ("univers", "Son univers (pour le style)", k.passions, "le foot, les mangas…")}</div>${blocPhotos("Photos des pages du cours", "obligatoire")}`,
+    test: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "obligatoire")}`,
+    eval: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Les fractions")}${niveau()}</div>${blocPhotos("Photos du cours et des exercices", "conseillé")}`,
+    controle: () => `<div class="row">${champ("matiere", "Matière", pre.matiere, "ex. Maths")}${champ("chapitre", "Chapitre", pre.chapitre, "ex. Symétrie centrale")}${champ("materiel", "Matériel", "", "feuille, stylo, équerre, compas…")}</div>${blocPhotos("Photos du cours", "conseillé")}`,
+    dictee: () => `<label>Mots de la semaine<textarea name="mots" required placeholder="séparés par des virgules"></textarea></label><div class="row">${champ("notion", "Notion du moment", "", "ex. les accords des verbes au présent")}<label>Phrases de dictée<select name="nb"><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>${blocPhotos("Photo de la liste de mots", "facultatif")}`,
+    prof: () => `<div class="row">${champ("matiere", "Matière", "", "ex. Maths")}</div>${blocPhotos("Le cours ou l'exercice", "facultatif")}`,
+    vacances: () => `<div class="row">${champ("univers", "Ses passions", k.passions, "le foot, la magie, les jeux vidéo")}</div>`,
+    film: () => `<div class="row">${champ("matiere", "Matière", "", "ex. SVT")}${champ("chapitre", "Chapitre", "", "ex. La respiration")}<label>Format<select name="format"><option>une quête</option><option>une enquête</option><option>un championnat</option></select></label>${champ("univers", "Ce qu'il ou elle adore", k.passions)}</div>${blocPhotos("Photos du cours", "obligatoire")}`,
+    heros: () => { const p = (k.passions || "").split(/,|\set\s/).map(s => s.trim()); return `<div class="row">${champ("p1", "Passion 1", p[0] || "")}${champ("p2", "Passion 2", p[1] || "")}${champ("detail", "Un détail à garder", "", "coiffure, lunettes, doudou")}</div>` },
+  };
+  const pour = o.fam ? "toute la famille" : `${esc(k.nom)} (${esc(k.classe)})`;
+  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Tous les outils</button>${icone(id)}<h2>${o.t}</h2><p class="note">Pour ${pour}${o.fam ? "" : " · change d'enfant en haut"}</p>
+    <form id="tform">${F[id]()}<div class="actions"><button class="btn k" id="go">${id === "heros" ? "Préparer le texte" : id === "prof" ? "Ouvrir le prof particulier" : "Créer"}</button></div></form><div id="out"></div></div>`;
+  const inp = $("#files");
+  if (inp) {
+    inp.onchange = () => ajouterPhotos(inp.files);
+    const d = $("#drop");
+    d.ondragover = e => { e.preventDefault(); d.classList.add("on") }; d.ondragleave = () => d.classList.remove("on");
+    d.ondrop = e => { e.preventDefault(); d.classList.remove("on"); ajouterPhotos(e.dataTransfer.files) };
+  }
+  $("#tform").onsubmit = e => { e.preventDefault(); lancer(o, Object.fromEntries(new FormData(e.target))) };
+}
+const niveau = () => `<label>Difficulté<select name="niveau"><option>facile</option><option selected>moyen</option><option>difficile</option></select></label>`;
+
+async function ajouterPhotos(list) {
+  for (const f of list) if (f.type.startsWith("image/")) { try { photos.push(await photo(f)) } catch {} }
+  peindrePhotos();
+}
+function peindrePhotos() {
+  const t = $("#thumbs"); if (!t) return;
+  t.innerHTML = photos.map((p, i) => `<div><img src="${p.url}" alt="Photo ${i + 1}"><button type="button" data-rm="${i}" aria-label="Retirer la photo">✕</button></div>`).join("");
+}
+
+const statut = (t, err) => { const o = $("#out"); if (!o) return; let s = o.querySelector(".status"); if (!s) { s = document.createElement("div"); o.prepend(s) } s.className = "status" + (err ? " err" : ""); s.textContent = t };
+
+async function lancer(o, val) {
+  const k = kid(), id = o.id;
+  if (id === "heros") return montrerTexte($("#out"), [["Le texte", herosTexte(k, val)]], etapesHeros(k));
+  if (id === "prof") { chat = { matiere: val.matiere, photos: [...photos] }; return aller("prof") }
+  if (o.photos === "obligatoire" && !photos.length) return statut("Ajoute au moins une photo.", true);
+  if (!pret()) return statut(serveur() ? "Connecte-toi d'abord dans Réglages." : "Ajoute ta clé API dans Réglages.", true);
+  const go = $("#go"); go.disabled = true; $("#out").innerHTML = "";
+  statut("Claude lit les photos et prépare tout… compte 1 à 4 minutes ☕ Tu peux laisser cet écran ouvert.");
+  tache = new AbortController();
+  const base = { enfant: o.fam ? "famille" : k.id, val, date: new Date().toISOString() };
+  const LONG = ["orga", "fiche", "cours", "controle", "vacances"];
+  const demande = sub => ask({
+    system: SYSTEM, images: photos, schema: SCHEMAS[sub], effort: sub === "film" ? "medium" : "high", signal: tache.signal, long: LONG.includes(sub),
+    text: prompt(sub, { ...val, nbPhotos: photos.length }, k, enfants()),
+    onText: t => statut(`Rédaction en cours… ${Math.min(99, Math.max(1, Math.round(t.length / 120)))} %`),
+  });
+  try {
+    const subs = id === "test" ? ["fiche", "eval"] : [id];
+    const rs = await Promise.all(subs.map(demande));
+    const faits = [], attente = [];
+    for (let i = 0; i < subs.length; i++) {
+      if (rs[i]?.lot) { await store.set("job:" + uid(), { lot: rs[i].lot, sub: subs[i], ...base }); attente.push(subs[i]) }
+      else if (subs[i] === "film") return montrerTexte($("#out"), [["Texte 1", rs[i].texte1], ["Texte 2", rs[i].texte2]], etapesFilm, rs[i].doutes);
+      else faits.push(await construire(subs[i], rs[i], base));
+    }
+    if (faits.length) montrerCreation(faits);
+    if (attente.length) { statut(`C'est lancé ! ${attente.length > 1 ? "Les documents se préparent" : "Le document se prépare"} en arrière-plan (quelques minutes). Tu peux fermer l'appli : ${attente.length > 1 ? "ils apparaîtront" : "il apparaîtra"} tout seul dans l'espace de ${nomDe(base.enfant)}.`); suivreJobs() }
+  } catch (e) {
+    if (e.name === "AbortError" || /abort/i.test(e.message)) return;
+    statut(e.message || String(e), true);
+  } finally { go.disabled = false; tache = null }
+}
+
+/** Transforme une réponse de Claude en activité rangée chez l'enfant. */
+async function construire(sub, r, base) {
+  const val = base.val || {};
+  const a = { id: uid(), enfant: base.enfant, outil: sub, date: base.date || new Date().toISOString() };
+  if (["orga", "fiche", "cours"].includes(sub)) Object.assign(a, { type: "doc", jeu: sub !== "orga", titre: { orga: "Orga de la semaine", fiche: "Fiches de révision", cours: "Cours illustré" }[sub] + (val.chapitre ? " · " + val.chapitre : val.matiere ? " · " + val.matiere : val.semaine ? " · " + val.semaine : ""), html: r.html, oral: r.oral, doutes: r.doutes, evaluations: r.evaluations });
+  else if (sub === "dictee") Object.assign(a, { titre: r.titre || "Dictée", data: { titre: r.titre, intro: r.intro, cours: [], exercices: [...r.exercices, ...r.phrases.map(p => ({ type: "dictee", consigne: "Écris la phrase que tu entends.", choix: [], bonne: p, accepte: [], explication: "", indice: "Écoute-la autant de fois que tu veux, et pense aux accords." }))] } });
+  else if (sub === "controle") Object.assign(a, { titre: `Contrôle · ${val.chapitre || val.matiere || ""}`, data: r, res: [] });
+  else if (sub === "vacances") Object.assign(a, { titre: r.titre || "Révisions de vacances", data: r, res: {} });
+  else Object.assign(a, { outil: "eval", titre: r.titre || `Évaluation · ${val.chapitre || val.matiere || ""}`, data: r });
+  await sauverAct(a);
+  return a;
+}
+
+/* ---------- Traitements en arrière-plan ---------- */
+let suivi = null;
+async function suivreJobs() {
+  clearTimeout(suivi);
+  const jobs = store.keys("job:").map(k => [k, store.get(k)]).filter(([, j]) => j);
+  if (!jobs.length || !pret()) return;
+  let change = false;
+  for (const [cle, j] of jobs) {
+    try {
+      const r = await suivreLot(j.lot, SCHEMAS[j.sub]);
+      if (!r) continue;
+      if (j.sub === "adapter") { const a = store.get("act:" + j.act); if (a) { a.data.soirs[j.soir] = r; await sauverAct(a) } }
+      else await construire(j.sub, r, j);
+      await store.set(cle, null); change = true;
+    } catch (e) { j.erreur = e.message; await store.set(cle, j); if (/autoris|Connecte/.test(e.message)) break }
+  }
+  if (change && /^(parent|enfant)?$/.test(location.hash.slice(1))) route();
+  suivi = setTimeout(suivreJobs, 20000);
+}
+
+function montrerCreation(list) {
+  const o = $("#out"); o.innerHTML = "";
+  statut(`C'est prêt et rangé dans l'espace de ${nomDe(list[0].enfant)}.`);
+  for (const a of list) { const d = document.createElement("div"); o.append(d); rendreAct(d, a, true) }
+}
+
+/* ---------- Affichage d'une activité ---------- */
+function vueAct(v, id) {
+  const a = store.get("act:" + id); if (!a) return aller(parentOuvert ? "parent" : "enfant");
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${parentOuvert ? "parent" : "enfant"}">← Retour</button><div id="act"></div></div>`;
+  rendreAct($("#act"), a, parentOuvert);
+}
+
+function rendreAct(el, a, parent) {
+  const k = enfants().find(e => e.id === a.enfant) || kid();
+  el.innerHTML = `${icone(a.outil)}<h2>${esc(a.titre)}</h2>`;
+  const corps = document.createElement("div"); el.append(corps);
+  if (a.type === "doc") return rendreDoc(corps, a, parent);
+  if (parent) {
+    const bar = document.createElement("div"); bar.className = "actions";
+    bar.innerHTML = `${a.data.cours?.length || a.outil === "controle" ? `<button class="btn alt" data-pdfcours>Partie cours en PDF</button>` : ""}<button class="btn alt" data-voir>Voir les réponses de ${esc(k.nom)}</button><button class="btn alt danger" data-suppr>Supprimer</button>`;
+    el.insertBefore(bar, corps);
+    bar.querySelector("[data-suppr]").onclick = async () => { if (bar.dataset.sure) { await store.set("act:" + a.id, null); aller("parent") } else { bar.dataset.sure = 1; bar.querySelector("[data-suppr]").textContent = "Confirmer la suppression" } };
+    bar.querySelector("[data-voir]").onclick = () => { const p = document.createElement("pre"); p.className = "resume"; p.textContent = a.outil === "controle" ? (a.res || []).map((r, i) => `Soir ${i + 1}\n${resumeResultats(r)}`).join("\n\n") || "Pas encore fait." : a.outil === "vacances" ? Object.entries(a.res || {}).map(([j, r]) => `Jour ${+j + 1} : ${r.score}/${r.total}`).join("\n") || "Pas encore commencé." : resumeResultats(a.res); bar.after(p) };
+    const pc = bar.querySelector("[data-pdfcours]");
+    if (pc) pc.onclick = async () => { const tmp = document.createElement("div"); tmp.className = "hors-ecran"; document.body.append(tmp); const d = a.outil === "controle" ? { titre: a.titre, cours: a.data.soirs.flatMap(s => s.cours || []) } : a.data; afficherPages(tmp, coursEnPages(d)); pc.disabled = true; try { await pdf(tmp, nomFichier(a, "cours"), pc) } finally { tmp.remove(); pc.disabled = false; pc.textContent = "Partie cours en PDF" } };
+  }
+  if (a.outil === "controle") return rendreControle(corps, a, k);
+  if (a.outil === "vacances") return rendreVacances(corps, a, k);
+  jouer(corps, a.data, { age: k.age, prenom: k.nom, deja: a.res, onReponse: d => { a.res = { score: d.filter(r => r?.ok).length, total: a.data.exercices.length, details: d }; sauverAct(a) } });
+}
+const nomFichier = (a, s) => `${s}-${nomDe(a.enfant)}-${(a.titre || "").replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40)}.pdf`;
+
+function rendreDoc(el, a, parent) {
+  if (!a.vu && !parent) { a.vu = true; sauverAct(a) }
+  el.innerHTML = `<div class="actions"><button class="btn k" data-pdf>Télécharger le PDF</button></div>
+    ${a.doutes ? `<div class="status err">À vérifier : ${esc(a.doutes)}</div>` : ""}
+    ${a.evaluations?.length ? `<div class="panel evals"><h3>Évaluations repérées</h3>${a.evaluations.map((e, i) => `<div class="ligne-eval"><span class="puce" data-enfant="${esc(e.enfant)}">${esc(nomDe(e.enfant))}</span> ${esc(e.matiere)} · ${esc(e.chapitre)} <span class="note">${esc(e.date)}</span> <button class="btn alt" data-prep="${i}">Préparer l'évaluation interactive</button></div>`).join("")}</div>` : ""}
+    <div class="sheet"></div>
+    ${parent && a.oral?.length ? `<div class="panel"><h3>Questions à poser à l'oral</h3><ol>${a.oral.map(q => `<li>${esc(q.q)} <span class="note">(${esc(q.r)})</span></li>`).join("")}</ol></div>` : ""}`;
+  const n = afficherPages(el.querySelector(".sheet"), a.html);
+  if (n && parent) el.querySelector(".actions").insertAdjacentHTML("beforeend", `<p class="note">${n} page(s) trop longue(s), encadrée(s) en rouge.</p>`);
+  const b = el.querySelector("[data-pdf]");
+  b.onclick = async () => { b.disabled = true; try { await pdf(el.querySelector(".sheet"), nomFichier(a, a.outil), b) } catch (e) { alert("PDF non créé : " + e.message) } b.disabled = false; b.textContent = "Télécharger le PDF" };
+  el.querySelectorAll("[data-prep]").forEach(x => x.onclick = () => {
+    const e = a.evaluations[+x.dataset.prep];
+    if (enfants().some(k => k.id === e.enfant)) { cur = e.enfant; store.set("cur", cur) }
+    location.hash = "outil-eval"; setTimeout(() => vueOutil($("#view"), "eval", e), 0);
+  });
+}
+
+function rendreControle(el, a, k) {
+  const r = a.res || [], n = Math.min(r.filter(Boolean).length, 2);
+  const d = a.data;
+  el.innerHTML = `<div class="parcours">${d.soirs.map((s, i) => `<div class="soir ${r[i] ? "fait" : i === n ? "actuel" : ""}"><b>Soir ${i + 1}</b><span>${esc(s.titre)}</span>${r[i] ? `<span class="note">${r[i].score}/${r[i].total}</span>` : ""}</div>`).join("")}</div>
+    <p class="intro">${esc(d.mot)}</p>${d.materiel?.length ? `<p><b>Matériel :</b> ${d.materiel.map(esc).join(", ")}</p>` : ""}
+    <div class="choix-soir">${d.soirs.map((s, i) => `<button class="btn ${i === n ? "k" : "alt"}" data-soir="${i}" ${i > n ? "disabled" : ""}>Soir ${i + 1}</button>`).join("")}</div><div class="jeu"></div>`;
+  const ouvrir = i => {
+    $$("[data-soir]", el).forEach(b => b.classList.toggle("k", +b.dataset.soir === i));
+    const deja = r[i] || (a.partiel?.i === i ? { details: a.partiel.details } : null);
+    jouer(el.querySelector(".jeu"), d.soirs[i], { age: k.age, prenom: k.nom, ouvrirCours: true, deja,
+      onReponse: det => { if (!r[i]) { a.partiel = { i, details: det }; sauverAct(a) } },
+      onFin: async res => { if (r[i]) return; r[i] = res; a.res = r; a.partiel = null; await sauverAct(a); if (i < 2 && pret()) adapter(a, k, i) } });
+  };
+  $$("[data-soir]", el).forEach(b => b.onclick = () => ouvrir(+b.dataset.soir));
+  ouvrir(n);
+}
+// Adapte automatiquement le soir suivant à partir des réponses
+async function adapter(a, k, i) {
+  try {
+    const next = await ask({ system: SYSTEM, text: adapterPrompt(k, a.data.soirs[i + 1], i + 1, resumeResultats(a.res[i])), schema: SCHEMAS.adapter, effort: "medium" });
+    if (next.lot) { await store.set("job:" + uid(), { lot: next.lot, sub: "adapter", act: a.id, soir: i + 1 }); return suivreJobs() }
+    a.data.soirs[i + 1] = next; a.adapte = (a.adapte || 0) + 1; await sauverAct(a);
+  } catch (e) { console.warn("adaptation", e) }
+}
+
+function rendreVacances(el, a, k) {
+  const d = a.data, res = a.res || {};
+  if (!a.joueur) {
+    el.innerHTML = `<div class="panel etroit"><p class="intro">${esc(d.joueurIntro)}</p><form id="fj"><label>Ton prénom de joueur<input name="j" required maxlength="20"></label><button class="btn k">C'est parti</button></form></div>`;
+    $("#fj", el).onsubmit = e => { e.preventDefault(); a.joueur = e.target.j.value.trim(); a.debut = aujourdhui(); sauverAct(a); rendreVacances(el, a, k) };
+    return;
+  }
+  const ouverts = Math.min(10, joursEntre(a.debut, aujourdhui()) + 1);
+  el.innerHTML = `<p class="intro">Joueur : <b>${esc(a.joueur)}</b></p><div class="niveaux">${d.jours.map((j, i) => {
+    const etat = res[i] ? "fait" : i < ouverts ? "ouvert" : "ferme";
+    return `<button class="niveau ${etat}" data-j="${i}" ${etat === "ferme" ? "disabled" : ""}><b>${i + 1}</b><span>${esc(j.titre)}</span><small>${res[i] ? res[i].score + "/" + res[i].total : etat === "ferme" ? "🔒 demain" : esc(j.matieres)}</small></button>`;
+  }).join("")}</div><div class="jeu"></div>`;
+  $$("[data-j]", el).forEach(b => b.onclick = () => {
+    const i = +b.dataset.j, j = d.jours[i];
+    el.querySelector(".niveaux").hidden = true;
+    const zone = el.querySelector(".jeu");
+    zone.innerHTML = `<button class="back" data-retour>← Tous les niveaux</button><h3>Niveau ${i + 1} · ${esc(j.titre)}</h3><div></div>`;
+    zone.querySelector("[data-retour]").onclick = () => rendreVacances(el, a, k);
+    jouer(zone.lastElementChild, j, { age: k.age, prenom: a.joueur, deja: res[i], onFin: r => { res[i] = r; a.res = res; sauverAct(a) } });
+  });
+}
+
+/* ---------- Textes à copier (film, héros) ---------- */
+const etapesFilm = `<ol class="steps"><li>Ouvre <a href="https://notebooklm.google.com" target="_blank" rel="noopener">notebooklm.google.com</a>, crée un notebook et ajoute les photos du cours.</li><li>Clique sur le crayon de « Résumé vidéo ».</li><li>Choisis « Vidéo explicative » (pas « Court »), en français.</li><li>Style « Personnalisé » : colle le texte 1.</li><li>« Thème personnalisé » : colle le texte 2.</li><li>Génère, et prévois un café ☕</li></ol>`;
+const etapesHeros = k => `<ol class="steps"><li>Ouvre <a href="https://chatgpt.com" target="_blank" rel="noopener">ChatGPT</a> (compte adulte), nouvelle conversation.</li><li>Ajoute 2 photos de ${esc(k.nom)}.</li><li>Colle le texte ci-dessous.</li><li>ChatGPT montre le héros, l'ami et le méchant : valide ou corrige.</li><li>Une page à chaque « suivant » (environ 15 min pour 10 pages ☕).</li><li>Une erreur sur un dessin : dis-le, il refait.</li></ol>`;
+function montrerTexte(o, blocs, etapes, doutes) {
+  o.innerHTML = `${etapes}${doutes ? `<div class="status err">À vérifier : ${esc(doutes)}</div>` : ""}${blocs.map(([t, x], i) => `<h3>${t}</h3><div class="copy" id="cp${i}">${esc(x)}</div><button class="btn alt" data-copy="cp${i}">Copier ${t.toLowerCase()}</button>`).join("")}`;
+}
+
+/* ---------- Prof particulier ---------- */
+function vueProf(v) {
+  const k = kid();
+  if (!chat) chat = { matiere: "", photos: [] };
+  chat.msgs ||= [];
+  v.innerHTML = `<div class="panel"><button class="back" data-go="${parentOuvert ? "parent" : "enfant"}">← Retour</button>${icone("prof")}<h2>Le prof de ${esc(k.nom)}</h2>
+    ${pret() ? "" : `<p class="alerte">Le prof n'est pas encore branché : un parent doit ${serveur() ? "se connecter" : "ajouter la clé API"} dans Réglages.</p>`}
+    <div class="chat" id="chat"></div>
+    <label class="drop petit" id="drop">📷 Ajouter une photo de l'exercice<input type="file" id="files" accept="image/*" multiple hidden></label><div class="thumbs" id="thumbs"></div>
+    <form class="chatbar" id="cform"><input id="cin" placeholder="Écris ta question ici…" autocomplete="off" aria-label="Ta question"><button class="btn k">Envoyer</button></form></div>`;
+  photos = chat.photos; peindrePhotos();
+  $("#files").onchange = async () => { await ajouterPhotos($("#files").files); chat.photos = photos };
+  peindreChat();
+  $("#cform").onsubmit = e => { e.preventDefault(); const t = $("#cin").value.trim(); if (t) { $("#cin").value = ""; dire(t) } };
+  if (!chat.msgs.length) chat.msgs.push({ role: "assistant", content: `Salut ${k.nom} ! Sur quoi on travaille aujourd'hui ? Tu peux m'envoyer une photo de ton exercice.` });
+  peindreChat();
+}
+function peindreChat() {
+  const c = $("#chat"); if (!c) return;
+  const age = kid().age;
+  c.innerHTML = chat.msgs.map(m => `<div class="msg ${m.role === "user" ? "u" : "a"}">${esc(m.content)}${m.role === "assistant" && age < 9 ? ` <button class="mini" data-say="${esc(m.content)}" aria-label="Écouter">🔊</button>` : ""}</div>`).join("");
+  c.scrollTop = 1e9;
+}
+async function dire(t) {
+  const k = kid();
+  chat.msgs.push({ role: "user", content: t });
+  const r = { role: "assistant", content: "…" }; chat.msgs.push(r); peindreChat();
+  // Les photos accompagnent le premier message de la conversation
+  const hist = chat.msgs.slice(1, -1).map(m => ({ role: m.role, content: m.content }));
+  if (chat.photos.length) hist[0] = { role: "user", content: [...chat.photos.map(p => ({ type: "image", source: { type: "base64", media_type: p.media_type, data: p.data } })), { type: "text", text: hist[0].content }] };
+  try { r.content = await ask({ system: profSystem(k, chat), messages: hist, effort: "low", onText: x => { r.content = x; peindreChat() } }) }
+  catch (e) { r.content = "Je n'ai pas pu répondre : " + e.message }
+  peindreChat();
+  if (k.age < 9) parler(r.content);
+}
+
+/* ---------- Résultats ---------- */
+function vueResultats(v) {
+  const k = kid(), liste = acts(k.id).filter(a => a.enfant === k.id && a.type !== "doc");
+  const ratees = liste.flatMap(a => (a.outil === "controle" ? (a.res || []).filter(Boolean) : a.outil === "vacances" ? Object.values(a.res || {}) : a.res ? [a.res] : []).flatMap(r => r.details.filter(d => d && !d.ok).map(d => ({ ...d, act: a.titre }))));
+  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Retour</button><h2>Résultats de ${esc(k.nom)}</h2>
+    <div class="liste">${liste.map(a => `<button class="ligne" data-go="act-${a.id}"><b>${esc(a.titre)}</b><span>${new Date(a.date).toLocaleDateString("fr-FR")} · ${esc(etat(a))}</span></button>`).join("") || "<p class='note'>Rien encore.</p>"}</div>
+    ${ratees.length ? `<h3>Questions à reprendre</h3><ul class="ratees">${ratees.slice(0, 30).map(d => `<li>${esc(d.consigne)} <span class="note">(${esc(d.act)} · a répondu « ${esc(d.reponse)} »)</span></li>`).join("")}</ul>
+    <button class="btn k" id="revoir">Créer une évaluation sur ces erreurs</button>` : ""}</div>`;
+  const b = $("#revoir");
+  if (b) b.onclick = async () => {
+    b.disabled = true; b.textContent = "Création…";
+    try {
+      const r = await ask({ system: SYSTEM, schema: SCHEMAS.eval, effort: "high", text: `${ctx(k)} Voici les questions que ${k.nom} a ratées récemment :\n${ratees.slice(0, 30).map(d => `- ${d.consigne} (a répondu « ${d.reponse} »)`).join("\n")}\nCrée une évaluation interactive de remédiation : une courte partie cours sur les notions en cause, puis 10 questions nouvelles sur les mêmes notions, du plus simple au plus dur.` });
+      if (r.lot) { await store.set("job:" + uid(), { lot: r.lot, sub: "eval", enfant: k.id, val: { chapitre: "mes erreurs" } }); suivreJobs(); b.textContent = "En préparation, elle apparaîtra dans quelques minutes."; return }
+      const a = await construire("eval", { ...r, titre: r.titre || "Revoir mes erreurs" }, { enfant: k.id }); aller("act-" + a.id);
+    } catch (e) { b.textContent = e.message; b.disabled = false }
+  };
+}
+
+/* ---------- Réglages ---------- */
+function vueReglages(v) {
+  const s = store.session();
+  v.innerHTML = `<div class="panel"><button class="back" data-go="parent">← Retour</button><h2>Réglages</h2>
+    <h3>Connexion à Claude</h3>
+    ${serveur() ? (s ? `<p>Connecté : <b>${esc(s.user.email)}</b>. Ta clé API reste sur le serveur, jamais sur les appareils.</p>
+        <form id="fmdp" class="row"><label>Nouveau mot de passe<input name="mdp" type="password" minlength="8" autocomplete="new-password"></label><div class="actions"><button class="btn alt">Changer</button><button class="btn alt" type="button" id="logout">Se déconnecter</button></div></form>`
+      : `<p>Connecte-toi une fois sur chaque appareil (le tien et ceux des enfants) avec le compte de la famille.</p>
+        <form id="flog" class="row"><label>E-mail<input name="email" type="email" required autocomplete="email"></label><label>Mot de passe<input name="mdp" type="password" required minlength="8" autocomplete="current-password"></label><div class="actions"><button class="btn k">Se connecter</button><button class="btn alt" type="button" id="creer">Créer le compte</button></div></form><p class="err" id="lerr"></p>`)
+      : `<p>Colle ta clé API Claude (console.anthropic.com › API keys). Elle reste sur cet appareil.</p>
+        <form id="fcle" class="row"><label>Clé API<input name="cle" type="password" value="${esc(cleLocale.get())}" autocomplete="off"></label><div class="actions"><button class="btn k">Enregistrer</button></div></form>`}
+    <h3>Code de l'espace parent</h3><p class="note">Empêche les enfants d'ouvrir les outils et les réglages.</p>
+    <form id="fpinset" class="row"><label>Nouveau code (4 à 6 chiffres, vide = aucun)<input name="pin" inputmode="numeric" pattern="[0-9]{4,6}" autocomplete="off"></label><div class="actions"><button class="btn alt">Enregistrer</button></div></form>
+    <h3>Enfants</h3><div class="actions">${enfants().map(e => `<button class="btn alt" data-edit="${esc(e.id)}">${esc(e.nom)}</button>`).join("")}<button class="btn alt" data-edit="">+ Ajouter un enfant</button></div>
+    <h3>Installer l'appli</h3><p>Sur iPhone ou iPad : bouton Partager › « Sur l'écran d'accueil ». Sur Android : menu ⋮ › « Installer l'application ». Sur ordinateur : icône d'installation dans la barre d'adresse.</p>
+    <p class="note" id="okmsg"></p></div>`;
+  $("#logout")?.addEventListener("click", async () => { await store.logout(); route() });
+  const f = $("#flog");
+  f?.addEventListener("submit", async e => { e.preventDefault(); try { await store.login(f.email.value.trim(), f.mdp.value); parentOuvert = true; route(); suivreJobs() } catch (x) { $("#lerr").textContent = x.message } });
+  $("#creer")?.addEventListener("click", async () => { if (!f.reportValidity()) return; try { const conf = await store.creerCompte(f.email.value.trim(), f.mdp.value); $("#lerr").textContent = conf ? "Compte créé. Clique sur le lien reçu par e-mail, puis reviens te connecter ici." : "Compte créé." } catch (x) { $("#lerr").textContent = x.message } });
+  $("#fmdp")?.addEventListener("submit", async e => { e.preventDefault(); try { await store.changerMdp(e.target.mdp.value); $("#okmsg").textContent = "Mot de passe changé." } catch (x) { $("#okmsg").textContent = x.message } });
+  $("#fcle")?.addEventListener("submit", e => { e.preventDefault(); cleLocale.set(e.target.cle.value); $("#okmsg").textContent = "Clé enregistrée." });
+  $("#fpinset").onsubmit = e => { e.preventDefault(); store.set("pin", e.target.pin.value || null); $("#okmsg").textContent = e.target.pin.value ? "Code enregistré." : "Code supprimé." };
+}
+
+/* ---------- Profils ---------- */
+function editer(id) {
+  const k = enfants().find(x => x.id === id) || { id: "", nom: "", age: "", classe: "6e", couleur: "Vert menthe", passions: "", difficultes: "", genre: "" };
+  const f = $("#pform"); f.dataset.id = k.id;
+  $("#ptitle").textContent = k.id ? "Profil de " + k.nom : "Nouvel enfant";
+  f.classe.innerHTML = CLASSES.map(c => `<option ${c === k.classe ? "selected" : ""}>${c}</option>`).join("");
+  f.genre.value = k.genre || "";
+  $("#swatches").innerHTML = Object.entries(COULEURS).map(([n, c]) => `<label title="${n}"><input type="radio" name="couleur" value="${n}" ${n === k.couleur ? "checked" : ""}><span style="background:${c}"></span></label>`).join("");
+  for (const n of ["nom", "age", "passions", "difficultes"]) f[n].value = k[n] ?? "";
+  $("#pdel").hidden = !k.id || enfants().length < 2;
+  $("#dlg").showModal();
+}
+$("#dlg").addEventListener("close", () => {
+  const f = $("#pform"), r = $("#dlg").returnValue, id = f.dataset.id;
+  let liste = enfants();
+  if (r === "del") { liste = liste.filter(k => k.id !== id); cur = liste[0].id }
+  if (r === "ok") {
+    const d = Object.fromEntries(new FormData(f)); d.age = +d.age || "";
+    const nid = id || (d.nom.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "") || "enfant") + uid().slice(-3);
+    const k = { ...liste.find(x => x.id === id), ...d, id: nid };
+    liste = id ? liste.map(x => x.id === id ? k : x) : [...liste, k]; cur = nid;
+  }
+  if (r === "ok" || r === "del") { store.set("enfants", liste); store.set("cur", cur) }
+  route();
+});
+
+/* ---------- Icônes ---------- */
+function icone(id) {
+  const I = {
+    orga: '<rect x="6" y="10" width="44" height="40" rx="8" fill="#ffd23f"/><rect x="6" y="10" width="44" height="12" rx="6" fill="#1d1b2e"/><rect x="13" y="28" width="8" height="7" rx="2" fill="#1d1b2e"/><rect x="24" y="28" width="8" height="7" rx="2" fill="#f7a1c4"/><rect x="35" y="28" width="8" height="7" rx="2" fill="#c3a6e0"/><rect x="13" y="38" width="8" height="7" rx="2" fill="#8fd0f5"/>',
+    fiche: '<rect x="10" y="6" width="36" height="44" rx="6" fill="#8fe0b8"/><rect x="16" y="14" width="24" height="8" rx="3" fill="#1d1b2e"/><rect x="16" y="27" width="24" height="3" rx="1.5" fill="#1d1b2e"/><rect x="16" y="34" width="18" height="3" rx="1.5" fill="#1d1b2e"/>',
+    cours: '<rect x="8" y="8" width="40" height="30" rx="6" fill="#8fd0f5"/><path d="M24 16v14l12-7z" fill="#1d1b2e"/><rect x="8" y="42" width="40" height="6" rx="3" fill="#e8e3d3"/><rect x="8" y="42" width="26" height="6" rx="3" fill="#1d1b2e"/>',
+    prof: '<path d="M8 12h40a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H24l-10 9v-9H8a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="#c3a6e0"/><circle cx="18" cy="26" r="3" fill="#1d1b2e"/><circle cx="28" cy="26" r="3" fill="#1d1b2e"/><circle cx="38" cy="26" r="3" fill="#1d1b2e"/>',
+    film: '<rect x="6" y="14" width="34" height="28" rx="6" fill="#ffc09a"/><path d="M40 24l12-7v22l-12-7z" fill="#1d1b2e"/><circle cx="18" cy="28" r="6" fill="#1d1b2e"/>',
+    heros: '<path d="M28 6l6 13 14 2-10 10 2 14-12-7-12 7 2-14L8 21l14-2z" fill="#f7a1c4" stroke="#1d1b2e" stroke-width="2.5" stroke-linejoin="round"/>',
+    eval: '<rect x="8" y="6" width="40" height="44" rx="7" fill="#ffe066"/><path d="M16 20l4 4 8-8M16 36l4 4 8-8" stroke="#1d1b2e" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="32" y="18" width="10" height="4" rx="2" fill="#1d1b2e"/><rect x="32" y="34" width="10" height="4" rx="2" fill="#1d1b2e"/>',
+    test: '<rect x="4" y="10" width="28" height="38" rx="6" fill="#8fe0b8"/><rect x="24" y="6" width="28" height="38" rx="6" fill="#ffe066" stroke="#1d1b2e" stroke-width="2"/><path d="M31 24l4 4 8-8" stroke="#1d1b2e" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    controle: '<circle cx="28" cy="28" r="22" fill="#1d1b2e"/><path d="M28 10a18 18 0 1 0 0 36" fill="#ffd23f"/><circle cx="20" cy="22" r="3" fill="#fff"/><circle cx="32" cy="16" r="2" fill="#fff"/><circle cx="38" cy="30" r="2.5" fill="#fff"/>',
+    dictee: '<rect x="10" y="12" width="36" height="36" rx="7" fill="#c3a6e0"/><path d="M18 26q5-6 10 0t10 0M18 36q5-6 10 0t10 0" stroke="#1d1b2e" stroke-width="3" fill="none"/><circle cx="44" cy="12" r="8" fill="#ffd23f" stroke="#1d1b2e" stroke-width="2"/>',
+    vacances: '<circle cx="40" cy="16" r="9" fill="#ffd23f"/><path d="M4 46q12-10 24 0t24 0v6H4z" fill="#8fd0f5"/><path d="M18 46V22" stroke="#1d1b2e" stroke-width="3"/><path d="M18 22q-10 0-12 8M18 22q10 0 12 8M18 22q-2-8-10-10M18 22q2-8 10-10" stroke="#1f9d6b" stroke-width="4" fill="none" stroke-linecap="round"/>',
+  };
+  return `<svg class="ico" viewBox="0 0 56 56" aria-hidden="true">${I[id] || I.eval}</svg>`;
+}
+
+/* ---------- Événements ---------- */
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-go],[data-kid],[data-edit],[data-rm],[data-copy],#mode,[data-say]"); if (!t) return;
+  if (t.closest(".items")) return; // géré par le moteur de jeu
+  if (t.dataset.say != null) return parler(t.dataset.say);
+  if (t.dataset.go) return aller(t.dataset.go);
+  if (t.dataset.kid) { cur = t.dataset.kid; store.set("cur", cur); const h = location.hash.slice(1); if (h.startsWith("act-") || h === "prof") aller(parentOuvert ? "parent" : "enfant"); else route(); return }
+  if (t.dataset.edit != null) return editer(t.dataset.edit);
+  if (t.dataset.rm != null) { photos.splice(+t.dataset.rm, 1); if (chat) chat.photos = photos; return peindrePhotos() }
+  if (t.dataset.copy) { const x = $("#" + t.dataset.copy).textContent; navigator.clipboard.writeText(x).then(() => t.textContent = "Copié ✓", () => t.textContent = "Sélectionne le texte pour le copier"); return }
+  if (t.id === "mode") { if (parentOuvert) { parentOuvert = false; aller("enfant") } else aller("parent") }
+});
+addEventListener("hashchange", route);
+
+/* ---------- Démarrage ---------- */
+appareil();
+store.onChange(route);
+route();
+store.init().then(() => { route(); suivreJobs() }).catch(e => console.warn(e));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) suivreJobs() });
+if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js").catch(() => {});
